@@ -56,7 +56,9 @@ except ImportError:
 # Configuration
 # ----------------------------------------------------------------------------
 SAMPLE_RATE = 44100
-BLOCK_SIZE = 512                  # ~11.6 ms per block, good to ~35 WPM
+BLOCK_SIZE = 512                  # ~11.6 ms per block, good to ~30 WPM
+FFT_SIZE = 4096                   # zero-padded FFT for the block above - see
+                                   # FREQ_LOCK_HZ for why the padding matters
 FREQ_MIN, FREQ_MAX = 250, 1600    # expected CW tone range (Hz)
 HISTORY_SECONDS = 120             # performance graph window
 BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
@@ -64,13 +66,28 @@ BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
 # --- Signal gating (these are what keep silence from decoding as ETETT) -----
 DEFAULT_SQUELCH_DB = 14.0   # peak-vs-band SNR needed to open the gate
 SQUELCH_HOLD_DB = 6.0       # gate stays open this many dB below squelch
-FREQ_LOCK_HZ = 45.0         # acquisition: tone must hold one FFT bin (~86 Hz)
+# A bare 512-sample FFT gives ~86 Hz bins, so two unrelated noise bursts land
+# in "the same bin" by pure chance far more often than intuition suggests -
+# this is what let room/RF noise re-acquire as if it were a held tone even
+# after the block-RMS and SNR gates above.  Zero-padding the FFT to FFT_SIZE
+# doesn't add latency (still only 512 real samples per block) but sharpens
+# the peak estimate to ~10.8 Hz/bin, so the lock tolerance below can require
+# real frequency agreement instead of "within a bin's width of noise".
+FREQ_LOCK_HZ = 15.0         # acquisition: tone must hold within ~1.4 bins
 FREQ_HOLD_HZ = 110.0        # sustain: allow warble/drift on an acquired tone
 # These two must stay equal.  The gate opens (n-1) blocks late and closes
 # (n-1) blocks late, so matching them cancels the bias out of mark and gap
 # durations instead of shaving a block off every mark.
-MIN_ON_BLOCKS = 2           # consecutive stable blocks before "tone on"
-MIN_OFF_BLOCKS = 2          # consecutive bad blocks before "tone off"
+# Raised from 2 to 3: two matching blocks in a row still happens by pure
+# chance often enough for noise to fake a held tone (see FREQ_LOCK_HZ above);
+# three in a row is a much rarer coincidence.  Costs some top speed - a dit
+# needs to clearly outlast 3 blocks (~35 ms) to be recognized reliably, which
+# tests out solidly to ~30 WPM on a clean tone and degrades above that.  A
+# real radio (warble, static) will be worse than a clean synthetic test, so
+# treat this as an upper bound.  Lower back to 2 if you need faster decode
+# and can tolerate more false positives.
+MIN_ON_BLOCKS = 3           # consecutive stable blocks before "tone on"
+MIN_OFF_BLOCKS = 3          # consecutive bad blocks before "tone off"
 ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 # Deliberately low.  Broadband RMS is a poor signal test - a real tone can sit
 # at the same total power as room hiss - so this only rejects near-silence and
@@ -79,6 +96,14 @@ ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 RMS_OVER_NOISE = 1.15       # block RMS must beat the tracked noise RMS by this
 BURST_IDLE_RESET = 6.0      # seconds of quiet that ends a receive burst
 POP_AFTER_MARKS = 3         # marks in a burst before forcing window to front
+# A 2-letter phrasebook code is only 2 letters of "coincidence" away from any
+# noise-decoded word - 130 of the 676 possible two-letter combinations are a
+# real code, about 19%.  A borderline word (SNR just barely over squelch) is
+# exactly the kind the gate above still occasionally lets through, so require
+# a comfortable margin before trusting a match enough to announce it as a
+# phrase.  The raw decoded letters still show either way - this only gates
+# the confident "here is what that meant" annotation.
+PHRASE_SNR_MARGIN_DB = 6.0
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(APP_DIR, "logs")
@@ -126,7 +151,8 @@ class ToneDetector:
     def __init__(self, squelch_db=DEFAULT_SQUELCH_DB):
         self.squelch_db = squelch_db
         self.window = np.hanning(BLOCK_SIZE)
-        self.freqs = np.fft.rfftfreq(BLOCK_SIZE, 1.0 / SAMPLE_RATE)
+        self.pad_factor = FFT_SIZE // BLOCK_SIZE
+        self.freqs = np.fft.rfftfreq(FFT_SIZE, 1.0 / SAMPLE_RATE)
         band = (self.freqs >= FREQ_MIN) & (self.freqs <= FREQ_MAX)
         self.band_idx = np.where(band)[0]
         self.noise_rms = ABS_RMS_FLOOR
@@ -144,14 +170,20 @@ class ToneDetector:
         Used for the live meters while transmitting, so our own tone cannot
         pollute the noise tracking that the receive gate depends on.
         """
-        spec = np.abs(np.fft.rfft(block * self.window))
+        spec = np.abs(np.fft.rfft(block * self.window, n=FFT_SIZE))
         band = spec[self.band_idx]
         peak_i = int(np.argmax(band))
         peak_mag = float(band[peak_i])
         peak_freq = float(self.freqs[self.band_idx[peak_i]])
 
+        # Exclusion width is in original (non-padded) bins: the Hanning
+        # mainlobe for a BLOCK_SIZE-sample window is a couple of those bins
+        # wide regardless of how finely we've zero-padded the FFT, so this
+        # must scale with the padding factor or a real tone's own mainlobe
+        # leaks into its noise reference and understates its SNR.
         mask = np.ones(len(band), dtype=bool)
-        lo, hi = max(0, peak_i - 2), min(len(band), peak_i + 3)
+        excl = 2 * self.pad_factor
+        lo, hi = max(0, peak_i - excl), min(len(band), peak_i + excl + 1)
         mask[lo:hi] = False
         noise = float(np.median(band[mask])) if mask.any() else 1e-9
         noise = max(noise, 1e-9)
@@ -223,8 +255,12 @@ class MorseDecoder:
         self.mark_start = None
         self.gap_start = None
         self.state = False
-        self.valid_chars = 0
-        self.total_chars = 0
+        # Rolling window, not a lifetime count: most noise-decoded symbols
+        # still map to *some* letter (E/T/I/S/H/N are the shortest patterns
+        # and the easiest for a stray blip to fake), so a cumulative ratio
+        # only ever climbs and stays high - it can't reflect a bad patch of
+        # decoding once enough good history has piled up ahead of it.
+        self.recent_valid = deque(maxlen=40)
         self.pending_single = None     # held-back first char, see _flush_char
         self.chars_in_burst = 0
         self.marks = deque(maxlen=24)  # recent mark durations, ms
@@ -238,9 +274,9 @@ class MorseDecoder:
 
     @property
     def confidence(self):
-        if self.total_chars == 0:
+        if not self.recent_valid:
             return 100.0
-        return 100.0 * self.valid_chars / self.total_chars
+        return 100.0 * sum(self.recent_valid) / len(self.recent_valid)
 
     def reset_partial(self):
         """End a burst: drop in-flight state and re-learn speed next time.
@@ -299,11 +335,10 @@ class MorseDecoder:
         morse = self.current_symbol
         self.current_symbol = ""
         text = MORSE_TABLE.get(morse)
-        self.total_chars += 1
+        self.recent_valid.append(0 if text is None else 1)
         if text is None:
             self.on_char(morse, "", False)
             return
-        self.valid_chars += 1
 
         # Hold back the very first character of a burst until a second one
         # confirms it.  Noise arrives as isolated blips; real traffic arrives
@@ -323,10 +358,14 @@ class MorseDecoder:
 
     def _word_gap(self):
         if self.pending_single is not None:
-            # Never confirmed by a following character: it was noise.
+            # Never confirmed by a following character: it was noise.  It was
+            # optimistically recorded as valid in _flush_char; correct that
+            # now that it's been unmasked, so confidence reflects reality.
             held_morse = self.pending_single[0]
             self.pending_single = None
-            self.valid_chars = max(0, self.valid_chars - 1)
+            if self.recent_valid:
+                self.recent_valid.pop()
+                self.recent_valid.append(0)
             self.on_char(held_morse, "", False)
         self.on_gap_word()
 
@@ -543,6 +582,7 @@ class MorseDashboard(tk.Tk):
 
         self.recent_morse = ""        # rolling raw symbol buffer
         self.word_buffer = ""         # current word being built
+        self.word_snr = []            # per-block SNR while tone is on, this word
         self.last_tx = ""             # last transmitted message
         self.burst_active = False     # a receive burst is in progress
         self.last_signal_t = 0.0
@@ -1103,6 +1143,7 @@ class MorseDashboard(tk.Tk):
             tone, freq, snr = self.detector.process(block)
             if tone:
                 self.last_signal_t = now
+                self.word_snr.append(snr)
             elif (self.burst_active
                   and now - self.last_signal_t > BURST_IDLE_RESET):
                 # Burst is over.  Drop half-built characters and the raw
@@ -1111,6 +1152,7 @@ class MorseDashboard(tk.Tk):
                 self.burst_marks = 0
                 self.popped = False
                 self.decoder.reset_partial()
+                self.word_snr = []
                 with self.lock:
                     self.recent_morse = ""
             self.decoder.update(tone, now)
@@ -1149,6 +1191,8 @@ class MorseDashboard(tk.Tk):
         self._log_event("char", text, morse)
 
     def _on_word_gap(self):
+        avg_snr = (sum(self.word_snr) / len(self.word_snr)) if self.word_snr else 0.0
+        self.word_snr = []
         with self.lock:
             word = self.word_buffer
             self.word_buffer = ""
@@ -1158,11 +1202,13 @@ class MorseDashboard(tk.Tk):
         if word:
             self._check_keyword_alerts(word)
             self._log_event("word", word, "")
-            self._check_phrasebook(word)
+            self._check_phrasebook(word, avg_snr)
 
-    def _check_phrasebook(self, word):
+    def _check_phrasebook(self, word, avg_snr):
         """Expand a received short code, or a full phrase, into its meaning."""
         self.rx_words.append(word)
+        if avg_snr < self.squelch_db + PHRASE_SNR_MARGIN_DB:
+            return
         found = self.book.match(list(self.rx_words))
         if not found:
             return
