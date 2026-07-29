@@ -88,6 +88,14 @@ FREQ_HOLD_HZ = 110.0        # sustain: allow warble/drift on an acquired tone
 # and can tolerate more false positives.
 MIN_ON_BLOCKS = 3           # consecutive stable blocks before "tone on"
 MIN_OFF_BLOCKS = 3          # consecutive bad blocks before "tone off"
+# Fraction of in-band energy required in the peak's own mainlobe.  A CW tone
+# (or a whistle) is one sinusoid and lands near 0.95+.  A voice is several
+# simultaneous harmonics and formants, so even a clear, steady pitch only
+# carries a minority share - a synthetic vowel measured ~0.4 in testing.
+# This is the check that keeps talking near the mic from decoding as Morse,
+# which SNR and frequency-lock alone do not address (a sustained vowel can
+# hold one dominant pitch just as steadily as a real tone does).
+TONE_PURITY_MIN = 0.65
 ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 # Deliberately low.  Broadband RMS is a poor signal test - a real tone can sit
 # at the same total power as room hiss - so this only rejects near-silence and
@@ -96,6 +104,7 @@ ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 RMS_OVER_NOISE = 1.15       # block RMS must beat the tracked noise RMS by this
 BURST_IDLE_RESET = 6.0      # seconds of quiet that ends a receive burst
 POP_AFTER_MARKS = 3         # marks in a burst before forcing window to front
+MAX_TEXT_LINES = 2000       # trim the decoded-text pane above this many lines
 # A 2-letter phrasebook code is only 2 letters of "coincidence" away from any
 # noise-decoded word - 130 of the 676 possible two-letter combinations are a
 # real code, about 19%.  A borderline word (SNR just barely over squelch) is
@@ -190,10 +199,21 @@ class ToneDetector:
 
         snr_db = 20.0 * float(np.log10(max(peak_mag / noise, 1e-6)))
         rms = float(np.sqrt(np.mean(block ** 2)))
-        return peak_freq, snr_db, rms
+
+        # Tonality: what fraction of the in-band energy sits in the peak's
+        # own mainlobe.  A CW carrier is one sinusoid, so nearly all of it
+        # does.  A voice is several simultaneous harmonics plus formants, so
+        # even a clearly dominant pitch only accounts for a minority of the
+        # total - this is what tells a whistled/keyed tone apart from
+        # someone talking near the mic, which the SNR check alone cannot.
+        total_energy = float(np.sum(band.astype(np.float64) ** 2)) + 1e-12
+        peak_energy = float(np.sum(band[lo:hi].astype(np.float64) ** 2))
+        purity = peak_energy / total_energy
+
+        return peak_freq, snr_db, rms, purity
 
     def process(self, block):
-        peak_freq, snr_db, rms = self.measure(block)
+        peak_freq, snr_db, rms, purity = self.measure(block)
         self.last_snr_db = snr_db
 
         if not self.tone_on:
@@ -206,7 +226,7 @@ class ToneDetector:
         # so FM warble on a walkie-talkie cannot chop a mark in half.
         tol = FREQ_HOLD_HZ if self.tone_on else FREQ_LOCK_HZ
         locked = abs(peak_freq - self.lock_freq) <= tol
-        good = loud and snr_db >= need_db
+        good = loud and snr_db >= need_db and purity >= TONE_PURITY_MIN
         self.last_peak_freq = peak_freq
 
         if self.tone_on:
@@ -1127,7 +1147,7 @@ class MorseDashboard(tk.Tk):
                     elif now - self.dict_silence_start > 1.8:
                         self.after(0, self.stop_dictation)
                 self.decoder.update(False, now)
-                freq, snr, _ = self.detector.measure(block)
+                freq, snr, _, _ = self.detector.measure(block)
                 self._push_meters(freq, snr, False)
                 continue
 
@@ -1136,7 +1156,7 @@ class MorseDashboard(tk.Tk):
                 # alive with a read-only measurement, but never let it reach
                 # the decoder or the noise tracker.
                 self.decoder.update(False, now)
-                freq, snr, _ = self.detector.measure(block)
+                freq, snr, _, _ = self.detector.measure(block)
                 self._push_meters(freq, snr, True)
                 continue
 
@@ -1594,6 +1614,15 @@ class MorseDashboard(tk.Tk):
                     fg="#7CFC9A" if self.running else "#8b98a5"))
             if kind in ("char", "space", "alert", "expand"):
                 self.text.see("end")
+
+        if events:
+            # An unbounded Text widget is what turned a noisy session into a
+            # frozen window: every insert/scroll on a multi-thousand-line
+            # widget gets slower, and a stuck decoder floods this every 60ms.
+            # Trim from the top once it grows past a working scrollback.
+            line_count = int(self.text.index("end-1c").split(".")[0])
+            if line_count > MAX_TEXT_LINES:
+                self.text.delete("1.0", f"{line_count - MAX_TEXT_LINES}.0")
 
         # Bright when the gate is open, dim when it is only the loudest thing
         # in the band - that dim reading is how you tell "signal present but
