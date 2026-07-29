@@ -1,0 +1,13 @@
+# Python virtual environment
+venv/
+__pycache__/
+*.py[cod]
+
+# Session decode logs (generated at runtime)
+logs/
+
+# Local user settings: keywords, quick phrases, squelch, TX speed
+morse_config.json
+
+# Old distribution bundle
+files.zip
