@@ -83,6 +83,7 @@ POP_AFTER_MARKS = 3         # marks in a burst before forcing window to front
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(APP_DIR, "logs")
 CONFIG_PATH = os.path.join(APP_DIR, "morse_config.json")
+PHRASEBOOK_PATH = os.path.join(APP_DIR, "phrasebook.json")
 
 DEFAULT_PHRASES = [
     "OK", "ROGER", "THANK YOU", "PLEASE REPEAT", "STANDING BY",
@@ -229,6 +230,7 @@ class MorseDecoder:
         self.marks = deque(maxlen=24)  # recent mark durations, ms
         self.primed = False            # have we learned the sender's speed?
         self.prime_buf = []            # events held back while learning
+        self.prime_gaps = []           # gap durations seen while learning
 
     @property
     def wpm(self):
@@ -254,6 +256,7 @@ class MorseDecoder:
         self.chars_in_burst = 0
         self.primed = False
         self.prime_buf = []
+        self.prime_gaps = []
         self.marks.clear()
 
     def _adapt(self, mark_ms):
@@ -267,31 +270,28 @@ class MorseDecoder:
         """
         self.marks.append(mark_ms)
         arr = np.asarray(self.marks, dtype=float)
+        if len(arr) < 4:
+            return          # priming already seeded a usable estimate
 
-        if len(arr) >= 4:
-            lo, hi = float(arr.min()), float(arr.max())
-            if hi / max(lo, 1e-6) > 1.8:
-                # Both dits and dahs present.  Split at the geometric mean,
-                # which sits naturally between a 1x and a 3x cluster.
-                thr = float(np.sqrt(lo * hi))
-                dits, dahs = arr[arr < thr], arr[arr >= thr]
-                if len(dits) and len(dahs):
-                    est = 0.5 * (dits.mean() + dahs.mean() / 3.0)
-                elif len(dits):
-                    est = dits.mean()
-                else:
-                    est = dahs.mean() / 3.0
-            else:
-                # One cluster only; treat a uniform run as dits.
-                est = float(arr.mean())
-            # Converge hard while the burst is young, then settle down.
-            w = 0.5 if len(arr) < 8 else 0.2
-            self.dit_ms = (1.0 - w) * self.dit_ms + w * est
-        else:
-            # Bootstrap on the first few marks of a cold start.
-            self.dit_ms = 0.5 * self.dit_ms + 0.5 * min(mark_ms, self.dit_ms * 3)
+        lo, hi = float(arr.min()), float(arr.max())
+        # True dit:dah is 1:3, so require clear separation before splitting.
+        # Block quantisation alone spreads identical dits by up to ~1.3x.
+        if hi / max(lo, 1e-6) <= 2.2:
+            # A uniform run carries no dit/dah information at all - "MO" is
+            # five dahs and no dits - so leave the estimate alone.  Reading
+            # such a run as dits triples dit_ms and the next real dah then
+            # decodes as a dit.
+            return
 
-        self.dit_ms = float(np.clip(self.dit_ms, 15.0, 400.0))
+        thr = float(np.sqrt(lo * hi))
+        dits, dahs = arr[arr < thr], arr[arr >= thr]
+        if not (len(dits) and len(dahs)):
+            return
+        est = 0.5 * (float(dits.mean()) + float(dahs.mean()) / 3.0)
+        # Converge quickly while the burst is young, then settle.
+        w = 0.5 if len(arr) < 8 else 0.2
+        self.dit_ms = float(np.clip((1.0 - w) * self.dit_ms + w * est,
+                                    15.0, 400.0))
 
     def _flush_char(self):
         if not self.current_symbol:
@@ -331,29 +331,44 @@ class MorseDecoder:
         self.on_gap_word()
 
     def _seed_from_marks(self):
-        """Set dit length outright from the marks collected while priming."""
-        if not self.marks:
+        """Set dit length outright from what was collected while priming.
+
+        Marks are used first when they show both a short and a long cluster.
+        When every mark happens to be the same length - "OT" is four dahs in
+        a row - marks carry no scale information at all, and assuming they
+        are dits inflates every threshold threefold and merges the whole
+        burst into one symbol.  Gaps settle it: the inter-element gap is
+        exactly one dit and is the shortest gap in any transmission.
+        """
+        # Every duration in Morse is 1, 3, or 7 dit units, so marks and gaps
+        # pooled together form clusters at those multiples rather than a
+        # smooth spread.  The dit is the mean of the smallest cluster.
+        #
+        # Pooling marks with gaps is what makes this work when every mark
+        # happens to be a dah ("OT" is four in a row): the inter-element gaps
+        # are still exactly one dit.  Requiring two members rejects a lone
+        # detector glitch, which as a bare minimum would drag the estimate far
+        # too low and shatter the burst into single elements.
+        samples = sorted(list(self.marks) + list(self.prime_gaps))
+        if not samples:
             return
-        arr = np.asarray(self.marks, dtype=float)
-        lo, hi = float(arr.min()), float(arr.max())
-        if hi / max(lo, 1e-6) > 1.8:
-            thr = float(np.sqrt(lo * hi))
-            dits, dahs = arr[arr < thr], arr[arr >= thr]
-            if len(dits) and len(dahs):
-                est = 0.5 * (dits.mean() + dahs.mean() / 3.0)
-            elif len(dits):
-                est = dits.mean()
+        groups, cur = [], [samples[0]]
+        for v in samples[1:]:
+            if v <= cur[0] * 1.7:
+                cur.append(v)
             else:
-                est = dahs.mean() / 3.0
-        else:
-            est = float(arr.mean())
-        self.dit_ms = float(np.clip(est, 15.0, 400.0))
+                groups.append(cur)
+                cur = [v]
+        groups.append(cur)
+        base = next((g for g in groups if len(g) >= 2), groups[0])
+        self.dit_ms = float(np.clip(sum(base) / len(base), 15.0, 400.0))
 
     def _prime(self):
         """Lock in the speed estimate, then replay what we held back."""
         self._seed_from_marks()
         self.primed = True
         buf, self.prime_buf = self.prime_buf, []
+        self.prime_gaps = []
         # Replay without adapting: these marks are the evidence the estimate
         # was just derived from, so re-feeding them would double-count them
         # and drag dit_ms back toward the cold-start guess.
@@ -385,7 +400,9 @@ class MorseDecoder:
             self._dispatch(kind, dur)
             return
         self.prime_buf.append((kind, dur))
-        if kind == "m":
+        if kind == "g":
+            self.prime_gaps.append(dur)
+        else:
             self.marks.append(dur)
             if len(self.marks) >= 4:
                 self._prime()
@@ -418,6 +435,71 @@ class MorseDecoder:
                 self.gap_start = now  # avoid repeated word gaps
             elif gap_ms >= self.dit_ms * 2.0 and self.current_symbol:
                 self._flush_char()
+
+
+# ----------------------------------------------------------------------------
+# Phrase codebook
+# ----------------------------------------------------------------------------
+class PhraseBook:
+    """Short codes standing in for full canned phrases.
+
+    Morse charges by the element, so a long sentence is expensive to send:
+    the average phrase here costs about 172 elements against 26 for its code,
+    which at 20 WPM is 10.3 seconds versus 1.5.  Sending the code and
+    expanding it on arrival buys back most of that airtime.
+    """
+
+    def __init__(self, path=PHRASEBOOK_PATH):
+        self.categories = []
+        self.by_code = {}
+        self.by_phrase = {}
+        self.longest = 1              # words in the longest phrase
+        self.load(path)
+
+    def load(self, path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        for cat in data.get("categories", []):
+            entries = []
+            for e in cat.get("entries", []):
+                code, phrase = e.get("code", ""), e.get("phrase", "")
+                if not code or not phrase:
+                    continue
+                item = {"code": code, "phrase": phrase,
+                        "meaning": e.get("meaning", ""),
+                        "category": cat.get("name", "")}
+                entries.append(item)
+                self.by_code[code] = item
+                self.by_phrase[phrase] = item
+                self.longest = max(self.longest, len(phrase.split()))
+            if entries:
+                self.categories.append({"name": cat.get("name", ""),
+                                        "entries": entries})
+
+    @property
+    def count(self):
+        return len(self.by_code)
+
+    def match(self, words):
+        """Find a code or a full phrase at the tail of recent decoded words.
+
+        Returns (entry, words_consumed) or None.  Codes are checked first
+        since they are the common case; full phrases are matched longest
+        first so a phrase never loses to one of its own prefixes.
+        """
+        if not words:
+            return None
+        hit = self.by_code.get(words[-1])
+        if hit:
+            return hit, 1
+        for n in range(min(len(words), self.longest), 1, -1):
+            hit = self.by_phrase.get(" ".join(words[-n:]))
+            if hit:
+                return hit, n
+        return None
 
 
 # ----------------------------------------------------------------------------
@@ -467,6 +549,9 @@ class MorseDashboard(tk.Tk):
         self.burst_marks = 0          # gated marks so far this burst
         self.popped = False           # already forced to front this burst
         self.peak_freq = 0.0          # strongest in-band tone, gate or no gate
+        self.book = PhraseBook()
+        self.rx_words = deque(maxlen=16)   # recent decoded words, for lookup
+        self.book_win = None
 
         # Transmit follow-along state
         self.tx_marks = []            # (char, morse, start_seconds)
@@ -528,6 +613,8 @@ class MorseDashboard(tk.Tk):
         self.btn_stop.pack(side="left", padx=6)
         ttk.Button(top, text="Clear Text", command=self._clear_text)\
             .pack(side="left", padx=6)
+        ttk.Button(top, text="Phrase Book",
+                   command=self._open_phrasebook).pack(side="left")
 
         tk.Label(top, text="Squelch", fg="#8b98a5", bg="#101418",
                  font=("Segoe UI", 9)).pack(side="left", padx=(14, 2))
@@ -592,11 +679,20 @@ class MorseDashboard(tk.Tk):
         self.text.tag_configure("txcur", foreground="#101418",
                                 background="#f0a35e",
                                 font=("Consolas", 16, "bold"))
+        self.text.tag_configure("expand", foreground="#5eb1f0",
+                                font=("Consolas", 15, "bold"))
+        self.text.tag_configure("meaning", foreground="#8b98a5",
+                                font=("Consolas", 12, "italic"))
 
         # Symbol strip (raw dits/dahs)
         self.symbol_lbl = tk.Label(self, text="", fg="#f0c674", bg="#101418",
                                    font=("Consolas", 13), anchor="w")
         self.symbol_lbl.pack(fill="x", padx=14)
+
+        # Last decoded phrase-book expansion
+        self.expand_lbl = tk.Label(self, text="", fg="#5eb1f0", bg="#101418",
+                                   font=("Consolas", 12, "bold"), anchor="w")
+        self.expand_lbl.pack(fill="x", padx=14)
 
         # Transmit panel
         tx_frame = tk.LabelFrame(self, text=" Transmit (plays Morse tone "
@@ -740,6 +836,150 @@ class MorseDashboard(tk.Tk):
                        font=("Consolas", 15, "bold"))
         lbl.pack()
         return lbl
+
+    # ---------------------------------------------------------- phrasebook --
+    def _open_phrasebook(self):
+        if self.book_win is not None and self.book_win.winfo_exists():
+            self.book_win.deiconify()
+            self.book_win.lift()
+            return
+        if not self.book.count:
+            messagebox.showinfo(
+                "Phrase Book",
+                f"No phrases loaded.\n\nExpected:\n{PHRASEBOOK_PATH}")
+            return
+
+        win = tk.Toplevel(self)
+        self.book_win = win
+        win.title(f"Phrase Book — {self.book.count} phrases")
+        win.geometry("820x620")
+        win.configure(bg="#101418")
+
+        style = ttk.Style(win)
+        style.configure("Book.Treeview", background="#0a0d10",
+                        fieldbackground="#0a0d10", foreground="#c9d4de",
+                        rowheight=22)
+        style.configure("Book.Treeview.Heading", background="#181f26",
+                        foreground="#c9d4de")
+
+        head = tk.Frame(win, bg="#101418")
+        head.pack(fill="x", padx=10, pady=(10, 4))
+        tk.Label(head, text="Search", fg="#8b98a5", bg="#101418",
+                 font=("Segoe UI", 9)).pack(side="left", padx=(0, 4))
+        self.book_search = tk.Entry(head, bg="#0a0d10", fg="#c9d4de",
+                                    insertbackground="#c9d4de", width=32)
+        self.book_search.pack(side="left")
+        self.book_search.bind("<KeyRelease>", lambda e: self._book_fill())
+        tk.Label(head, text="code, phrase, or meaning", fg="#5c6a76",
+                 bg="#101418", font=("Segoe UI", 8)).pack(side="left", padx=6)
+
+        cols = ("code", "phrase", "meaning")
+        tree = ttk.Treeview(win, columns=cols, show="tree headings",
+                            style="Book.Treeview", selectmode="browse")
+        self.book_tree = tree
+        tree.heading("#0", text="Category")
+        tree.column("#0", width=170, stretch=False)
+        tree.heading("code", text="Code")
+        tree.column("code", width=60, stretch=False, anchor="center")
+        tree.heading("phrase", text="Phrase")
+        tree.column("phrase", width=290)
+        tree.heading("meaning", text="Meaning")
+        tree.column("meaning", width=280)
+        tree.pack(fill="both", expand=True, padx=10, pady=4)
+        tree.bind("<Double-Button-1>", lambda e: self._book_send("code"))
+
+        cost = tk.Label(win, text="", fg="#5c6a76", bg="#101418",
+                        font=("Consolas", 9), anchor="w")
+        cost.pack(fill="x", padx=12)
+        self.book_cost = cost
+        tree.bind("<<TreeviewSelect>>", lambda e: self._book_cost_update())
+
+        btns = tk.Frame(win, bg="#101418")
+        btns.pack(fill="x", padx=10, pady=8)
+        ttk.Button(btns, text="Send Code (short)",
+                   command=lambda: self._book_send("code")).pack(side="left")
+        ttk.Button(btns, text="Send Full Phrase",
+                   command=lambda: self._book_send("phrase"))\
+            .pack(side="left", padx=6)
+        ttk.Button(btns, text="To Message Box",
+                   command=lambda: self._book_send("entry")).pack(side="left")
+        ttk.Button(btns, text="Add to Quick Phrases",
+                   command=self._book_to_quick).pack(side="left", padx=6)
+        tk.Label(btns, text="Double-click sends the code",
+                 fg="#5c6a76", bg="#101418",
+                 font=("Segoe UI", 8)).pack(side="right")
+
+        self._book_fill()
+
+    def _book_fill(self):
+        tree = self.book_tree
+        tree.delete(*tree.get_children())
+        q = self.book_search.get().strip().upper()
+        for cat in self.book.categories:
+            hits = [e for e in cat["entries"]
+                    if not q or q in e["code"] or q in e["phrase"]
+                    or q in e["meaning"].upper()]
+            if not hits:
+                continue
+            node = tree.insert("", "end", text=cat["name"], open=bool(q))
+            for e in hits:
+                tree.insert(node, "end", iid=e["code"],
+                            values=(e["code"], e["phrase"], e["meaning"]))
+
+    def _book_selected(self):
+        sel = self.book_tree.selection()
+        if not sel:
+            return None
+        return self.book.by_code.get(sel[0])
+
+    def _book_cost_update(self):
+        entry = self._book_selected()
+        if not entry:
+            self.book_cost.config(text="")
+            return
+        try:
+            wpm = float(self.tx_wpm.get())
+        except ValueError:
+            wpm = 20.0
+
+        def airtime(text):
+            dit = 1.2 / wpm
+            total = 0.0
+            for word in text.split():
+                for ch in word:
+                    code = TEXT_TO_MORSE.get(ch)
+                    if not code:
+                        continue
+                    for s in code:
+                        total += (1 if s == "." else 3) * dit + dit
+                    total += 2 * dit
+                total += 4 * dit
+            return total
+
+        c, p = airtime(entry["code"]), airtime(entry["phrase"])
+        self.book_cost.config(
+            text=f"At {wpm:.0f} WPM   code {entry['code']}: {c:.1f}s "
+                 f"vs full phrase: {p:.1f}s   "
+                 f"({100 - 100 * c / p:.0f}% less airtime)")
+
+    def _book_send(self, mode):
+        entry = self._book_selected()
+        if not entry:
+            return
+        if mode == "entry":
+            self.tx_entry.delete("1.0", "end")
+            self.tx_entry.insert("1.0", entry["code"])
+            self.tx_entry.focus_set()
+            return
+        self.transmit(entry["code"] if mode == "code" else entry["phrase"])
+
+    def _book_to_quick(self):
+        entry = self._book_selected()
+        if not entry or entry["code"] in self.phrases:
+            return
+        self.phrases.append(entry["code"])
+        self.ph_list.insert("end", entry["code"])
+        self._save_config()
 
     def _match_rx_speed(self):
         """Set transmit speed to whatever the last sender was using."""
@@ -918,6 +1158,21 @@ class MorseDashboard(tk.Tk):
         if word:
             self._check_keyword_alerts(word)
             self._log_event("word", word, "")
+            self._check_phrasebook(word)
+
+    def _check_phrasebook(self, word):
+        """Expand a received short code, or a full phrase, into its meaning."""
+        self.rx_words.append(word)
+        found = self.book.match(list(self.rx_words))
+        if not found:
+            return
+        entry, consumed = found
+        for _ in range(consumed):        # don't re-match the same words
+            if self.rx_words:
+                self.rx_words.pop()
+        with self.lock:
+            self.pending_text.append(("expand", entry))
+        self._log_event("phrase", entry["phrase"], entry["code"])
 
     # -------------------------------------------------------------- alerts --
     def _check_keyword_alerts(self, word):
@@ -1070,6 +1325,15 @@ class MorseDashboard(tk.Tk):
         self.btn_tx.config(state="disabled")
         self.status_lbl.config(text="TRANSMITTING", fg="#f0a35e")
         self._log_event("tx", text, "")
+
+        # If we are sending a codebook shorthand, spell out what it means so
+        # the sender can confirm the right one went out.
+        known = self.book.by_code.get(text.strip().upper())
+        if known:
+            self.expand_lbl.config(
+                text=f"TX {known['code']} = {known['phrase']}"
+                     + (f"  —  {known['meaning']}"
+                        if known["meaning"] else ""))
 
         # Header only.  The message body is revealed character by character
         # as each one actually goes out over the speaker.
@@ -1261,6 +1525,20 @@ class MorseDashboard(tk.Tk):
                 # whatever the user is doing, regardless of Always on Top.
                 self.status_lbl.config(text="SIGNAL", fg="#7CFC9A")
                 self._pop_to_front()
+            elif kind == "expand":
+                # Annotate, never substitute.  If the match was a false
+                # positive the operator still sees exactly what came in.
+                self.text.insert("end",
+                                 f"\n   = {payload['phrase']}", "expand")
+                if payload["meaning"]:
+                    self.text.insert("end",
+                                     f"\n     ({payload['meaning']})",
+                                     "meaning")
+                self.text.insert("end", "\n")
+                self.expand_lbl.config(
+                    text=f"{payload['code']} = {payload['phrase']}"
+                         + (f"  —  {payload['meaning']}"
+                            if payload["meaning"] else ""))
             elif kind == "alert":
                 self.text.insert("end", f"\n[{payload}]\n", "alert")
                 self.status_lbl.config(text="ALERT", fg="#ff5c5c")
@@ -1268,7 +1546,7 @@ class MorseDashboard(tk.Tk):
                 self.after(2500, lambda: self.status_lbl.config(
                     text="LISTENING" if self.running else "Stopped",
                     fg="#7CFC9A" if self.running else "#8b98a5"))
-            if kind in ("char", "space", "alert"):
+            if kind in ("char", "space", "alert", "expand"):
                 self.text.see("end")
 
         # Bright when the gate is open, dim when it is only the loudest thing
