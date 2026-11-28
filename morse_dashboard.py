@@ -88,6 +88,30 @@ FREQ_HOLD_HZ = 110.0        # sustain: allow warble/drift on an acquired tone
 # and can tolerate more false positives.
 MIN_ON_BLOCKS = 3           # consecutive stable blocks before "tone on"
 MIN_OFF_BLOCKS = 3          # consecutive bad blocks before "tone off"
+# Release relative to the mark's own level, not an absolute SNR.  Heard over
+# the air (speaker -> room -> mic), every tone rings on for tens of ms after
+# it stops.  That tail is still a clean, locked tone sitting far above the
+# band floor - measured ~35 dB SNR while its level had already fallen 30 dB -
+# so an SNR threshold never sees the gap, and the louder the signal the worse
+# it gets.  Intra-character gaps vanished and whole letters merged into one
+# mark ("CQ CQ" decoded as "MMN").  The tone's level against its own peak
+# does drop at once, so the gate releases when it falls RELEASE_DB below that
+# peak.  The peak is then held, decaying REF_DECAY_DB per block, and a new
+# mark must come back within RELEASE_DB of it - otherwise the fading tail,
+# still a perfectly good-looking tone, would immediately re-open the gate.
+# 6 dB measured best against real speaker->mic recordings, a measured
+# ring-out model (tools/roundtrip_test.py ROOM pass) and a few dB of level
+# flutter: 10 dB still let 25 WPM gaps vanish; 5 dB chopped fluttering marks.
+RELEASE_DB = 6.0
+REF_DECAY_DB = 1.0          # per block (~86 dB/s): gone in a few hundred ms
+# Once the level is FAST_OFF_DB below the peak the tone has unambiguously
+# ended, so each such block counts FAST_OFF_STEP toward MIN_OFF_BLOCKS.  The
+# release already trails the real key-up by the fade down to RELEASE_DB;
+# without this the gate closes ~1.5 blocks later than it opens, which
+# swallows a 25 WPM gap whole.  A step of 3 (close at once) is too eager: the
+# block straddling a clean key-up already reads as a deep drop.
+FAST_OFF_DB = 12.0
+FAST_OFF_STEP = 2
 # Fraction of in-band energy required in the peak's own mainlobe.  A CW tone
 # (or a whistle) is one sinusoid and lands near 0.95+.  A voice is several
 # simultaneous harmonics and formants, so even a clear, steady pitch only
@@ -172,6 +196,7 @@ class ToneDetector:
         self.last_freq = 0.0
         self.last_snr_db = 0.0
         self.last_peak_freq = 0.0     # strongest in-band tone, gate or no gate
+        self.ref_db = -200.0          # recent mark peak level, see RELEASE_DB
 
     def measure(self, block):
         """Read the block without touching any gate state.
@@ -210,11 +235,15 @@ class ToneDetector:
         peak_energy = float(np.sum(band[lo:hi].astype(np.float64) ** 2))
         purity = peak_energy / total_energy
 
-        return peak_freq, snr_db, rms, purity
+        level_db = 20.0 * float(np.log10(max(peak_mag, 1e-9)))
+        return peak_freq, snr_db, rms, purity, level_db
 
     def process(self, block):
-        peak_freq, snr_db, rms, purity = self.measure(block)
+        peak_freq, snr_db, rms, purity, level_db = self.measure(block)
         self.last_snr_db = snr_db
+        if not self.tone_on:
+            self.ref_db = max(self.ref_db - REF_DECAY_DB, -200.0)
+        near = level_db >= self.ref_db - RELEASE_DB
 
         if not self.tone_on:
             self.noise_rms = 0.99 * self.noise_rms + 0.01 * rms
@@ -226,16 +255,20 @@ class ToneDetector:
         # so FM warble on a walkie-talkie cannot chop a mark in half.
         tol = FREQ_HOLD_HZ if self.tone_on else FREQ_LOCK_HZ
         locked = abs(peak_freq - self.lock_freq) <= tol
-        good = loud and snr_db >= need_db and purity >= TONE_PURITY_MIN
+        good = (loud and near and snr_db >= need_db
+                and purity >= TONE_PURITY_MIN)
         self.last_peak_freq = peak_freq
 
         if self.tone_on:
             if good and locked:
                 self.bad = 0
+                self.ref_db = max(self.ref_db, level_db)
                 self.lock_freq = 0.9 * self.lock_freq + 0.1 * peak_freq
                 self.last_freq = self.lock_freq
             else:
-                self.bad += 1
+                # Deep drop = tone has clearly ended; see FAST_OFF_DB.
+                self.bad += (FAST_OFF_STEP
+                             if level_db < self.ref_db - FAST_OFF_DB else 1)
                 if self.bad >= MIN_OFF_BLOCKS:
                     self.tone_on = False
                     self.stable = 0
@@ -251,6 +284,7 @@ class ToneDetector:
             if self.stable >= MIN_ON_BLOCKS:
                 self.tone_on = True
                 self.bad = 0
+                self.ref_db = max(self.ref_db, level_db)
                 self.last_freq = self.lock_freq
 
         return self.tone_on, self.last_freq if self.tone_on else 0.0, snr_db
@@ -1147,7 +1181,7 @@ class MorseDashboard(tk.Tk):
                     elif now - self.dict_silence_start > 1.8:
                         self.after(0, self.stop_dictation)
                 self.decoder.update(False, now)
-                freq, snr, _, _ = self.detector.measure(block)
+                freq, snr, _, _, _ = self.detector.measure(block)
                 self._push_meters(freq, snr, False)
                 continue
 
@@ -1156,7 +1190,7 @@ class MorseDashboard(tk.Tk):
                 # alive with a read-only measurement, but never let it reach
                 # the decoder or the noise tracker.
                 self.decoder.update(False, now)
-                freq, snr, _, _ = self.detector.measure(block)
+                freq, snr, _, _, _ = self.detector.measure(block)
                 self._push_meters(freq, snr, True)
                 continue
 
