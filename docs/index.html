@@ -1,0 +1,827 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Morse Dashboard</title>
+<meta name="theme-color" content="#101418">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%23101418'/%3E%3Ccircle cx='30' cy='50' r='9' fill='%237CFC9A'/%3E%3Crect x='48' y='41' width='34' height='18' rx='4' fill='%237CFC9A'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #101418; --panel: #171c22; --border: #2a333c; --text: #e8eef4;
+    --dim: #8b98a5; --green: #7CFC9A; --orange: #f0a35e; --blue: #5eb1f0;
+    --red: #ff5c5c;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, Segoe UI, Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  .bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+  button {
+    background: #232b33; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px 14px; font-size: 14px; cursor: pointer;
+  }
+  button:active { background: #2c363f; }
+  button.primary { background: #1c4d33; border-color: #2c6b46; color: var(--green); }
+  button.danger { background: #4d2020; border-color: #6b2c2c; color: var(--red); }
+  button:disabled { opacity: 0.4; }
+  .grow { flex: 1; }
+  .status { font-weight: 700; font-size: 13px; letter-spacing: 0.05em; }
+  main { padding: 10px 12px 24px; }
+  .meters {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px;
+  }
+  @media (min-width: 480px) { .meters { grid-template-columns: repeat(5, 1fr); } }
+  .meter {
+    background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 6px; text-align: center;
+  }
+  .meter .label { font-size: 10px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; }
+  .meter .value { font-size: 18px; font-weight: 700; margin-top: 2px; }
+  #alertBanner {
+    display: none; background: #4d2020; border: 1px solid #ff5c5c; color: var(--red);
+    border-radius: 10px; padding: 10px; margin-bottom: 10px; font-weight: 700; text-align: center;
+  }
+  section { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  section > .title { font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+  #decoded {
+    min-height: 140px; max-height: 40vh; overflow-y: auto; background: #0a0d10;
+    border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+    font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; line-height: 1.5;
+    color: var(--green); white-space: pre-wrap; word-break: break-word;
+  }
+  #decoded .expand { color: var(--blue); }
+  #decoded .meaning { color: var(--dim); }
+  #decoded .alert { color: var(--red); font-weight: 700; }
+  textarea, input[type=text], input[type=number] {
+    background: #0a0d10; color: var(--text); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px; font-size: 15px; width: 100%;
+  }
+  textarea { min-height: 60px; font-family: inherit; resize: vertical; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .row label { font-size: 12px; color: var(--dim); display: flex; align-items: center; gap: 4px; }
+  .row input[type=number] { width: 64px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    background: #1a2128; border: 1px solid var(--border); color: var(--green);
+    border-radius: 999px; padding: 8px 12px; font-size: 13px;
+  }
+  #squelch { width: 90px; }
+  dialog {
+    border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text);
+    width: min(560px, 92vw); max-height: 80vh; padding: 0;
+  }
+  dialog::backdrop { background: rgba(0,0,0,0.6); }
+  .dlg-head { display: flex; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); align-items: center; }
+  .dlg-body { padding: 10px 12px; overflow-y: auto; max-height: 65vh; }
+  .pb-cat { font-size: 11px; color: var(--dim); text-transform: uppercase; margin: 10px 0 4px; }
+  .pb-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+  .pb-row .txt { font-size: 13px; }
+  .pb-row .code { color: var(--orange); font-family: ui-monospace, monospace; font-size: 12px; }
+  .pb-row .meaning { color: var(--dim); font-size: 11px; }
+  .small { font-size: 11px; color: var(--dim); }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <h1>Morse Dashboard</h1>
+  <span id="status" class="status" style="color: var(--dim)">STOPPED</span>
+  <div class="grow"></div>
+  <button id="btnStart" class="primary">Start</button>
+  <button id="btnStop" disabled>Stop</button>
+</div>
+
+<div id="alertBanner"></div>
+
+<main>
+  <div class="meters">
+    <div class="meter"><div class="label">Freq</div><div class="value" id="mFreq">--- Hz</div></div>
+    <div class="meter"><div class="label">Speed</div><div class="value" id="mWpm">-- WPM</div></div>
+    <div class="meter"><div class="label">SNR</div><div class="value" id="mSnr">-- dB</div></div>
+    <div class="meter"><div class="label">Confidence</div><div class="value" id="mConf">-- %</div></div>
+    <div class="meter"><div class="label">Carrier</div><div class="value" id="mCarrier">OFF</div></div>
+  </div>
+
+  <section>
+    <div class="title">Decoded Text</div>
+    <div id="decoded"></div>
+    <div class="row">
+      <label>Squelch <input type="number" id="squelch" min="6" max="40" value="16"> dB</label>
+      <div class="grow"></div>
+      <button id="btnClear">Clear</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="title">Transmit (plays a Morse tone through the phone speaker)</div>
+    <textarea id="txText" placeholder="Type a message..."></textarea>
+    <div class="row">
+      <label>WPM <input type="number" id="txWpm" min="5" max="45" value="20"></label>
+      <label>Hz <input type="number" id="txHz" min="250" max="1600" value="700"></label>
+      <button id="btnTx" class="primary">Transmit</button>
+      <button id="btnTxStop" disabled>Stop</button>
+      <div class="grow"></div>
+      <button id="btnPhraseBook">Phrase Book</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="title">Quick Phrases</div>
+    <div class="chips" id="quickPhrases"></div>
+  </section>
+
+  <p class="small" id="micHint">Tap Start and allow microphone access. Works best held close to the radio speaker.</p>
+</main>
+
+<dialog id="pbDialog">
+  <div class="dlg-head">
+    <input type="text" id="pbSearch" placeholder="Search phrases...">
+    <button id="pbClose">Close</button>
+  </div>
+  <div class="dlg-body" id="pbList"></div>
+</dialog>
+
+<script>
+"use strict";
+
+/* ---------------------------------------------------------------------
+   Morse table + PARIS timing (mirrors morse_dashboard.py's MORSE_TABLE)
+--------------------------------------------------------------------- */
+const MORSE_TABLE = {
+  ".-":"A","-...":"B","-.-.":"C","-..":"D",".":"E","..-.":"F","--.":"G",
+  "....":"H","..":"I",".---":"J","-.-":"K",".-..":"L","--":"M","-.":"N",
+  "---":"O",".--.":"P","--.-":"Q",".-.":"R","...":"S","-":"T","..-":"U",
+  "...-":"V",".--":"W","-..-":"X","-.--":"Y","--..":"Z","-----":"0",
+  ".----":"1","..---":"2","...--":"3","....-":"4",".....":"5","-....":"6",
+  "--...":"7","---..":"8","----.":"9",".-.-.-":".","--..--":",","..--..":"?",
+  "-..-.":"/","-...-":"=",".-.-.":"+","-.--.":"(","-.--.-":")",".--.-.":"@",
+  "---...":":",".----.":"'","-....-":"-","..--.-":"_",".-..-.":'"',
+  "...-..-":"$","-.-.--":"!",".-...":"&","-.-.-":"<KA>","...-.-":"<SK>",
+  "........":"<ERR>",
+};
+const TEXT_TO_MORSE = {};
+for (const [code, ch] of Object.entries(MORSE_TABLE)) {
+  if (ch.length === 1) TEXT_TO_MORSE[ch] = code;
+}
+
+/* ---------------------------------------------------------------------
+   Tone gate: same three checks as the desktop app (loud, in-band SNR,
+   frequency lock) plus a spectral-purity check that tells a single CW
+   tone apart from a voice - a voice is several simultaneous harmonics
+   and formants, so even a steady pitch only carries a minority share of
+   the in-band energy, where a real tone carries nearly all of it.
+--------------------------------------------------------------------- */
+const FREQ_MIN = 250, FREQ_MAX = 1600;
+const SQUELCH_HOLD_DB = 6.0;
+const FREQ_LOCK_HZ = 20.0;
+const FREQ_HOLD_HZ = 110.0;
+const MIN_ON_BLOCKS = 2;
+const MIN_OFF_BLOCKS = 2;
+const ABS_RMS_FLOOR = 0.01;
+const RMS_OVER_NOISE = 1.15;
+const TONE_PURITY_MIN = 0.65;
+const PHRASE_SNR_MARGIN_DB = 6.0;
+const BURST_IDLE_RESET = 6.0;
+const POLL_MS = 20;
+
+class ToneGate {
+  constructor(sampleRate, fftSize, squelchDb) {
+    this.sampleRate = sampleRate;
+    this.fftSize = fftSize;
+    this.binHz = sampleRate / fftSize;
+    this.lo = Math.max(0, Math.ceil(FREQ_MIN / this.binHz));
+    this.hi = Math.min(fftSize / 2 - 1, Math.floor(FREQ_MAX / this.binHz));
+    this.squelchDb = squelchDb;
+    this.noiseRms = ABS_RMS_FLOOR;
+    this.toneOn = false;
+    this.lockFreq = 0;
+    this.stable = 0;
+    this.bad = 0;
+    this.lastFreq = 0;
+    this.lastSnrDb = 0;
+    this.lastPeakFreq = 0;
+  }
+
+  measure(dbData, timeData) {
+    let peakI = this.lo, peakDb = -1000;
+    for (let i = this.lo; i <= this.hi; i++) {
+      if (dbData[i] > peakDb) { peakDb = dbData[i]; peakI = i; }
+    }
+    const excl = 2;
+    const lo2 = Math.max(this.lo, peakI - excl), hi2 = Math.min(this.hi, peakI + excl);
+    const rest = [];
+    let peakEnergy = 0, totalEnergy = 0;
+    for (let i = this.lo; i <= this.hi; i++) {
+      const lin = Math.pow(10, dbData[i] / 20);
+      const e = lin * lin;
+      totalEnergy += e;
+      if (i >= lo2 && i <= hi2) peakEnergy += e;
+      else rest.push(dbData[i]);
+    }
+    rest.sort((a, b) => a - b);
+    const noiseDb = rest.length ? rest[Math.floor(rest.length / 2)] : -100;
+    const snrDb = peakDb - noiseDb;
+    const purity = totalEnergy > 0 ? peakEnergy / totalEnergy : 0;
+    const peakFreq = peakI * this.binHz;
+
+    let sumSq = 0;
+    for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
+    const rms = Math.sqrt(sumSq / timeData.length);
+
+    return { peakFreq, snrDb, rms, purity };
+  }
+
+  process(dbData, timeData) {
+    const { peakFreq, snrDb, rms, purity } = this.measure(dbData, timeData);
+    this.lastSnrDb = snrDb;
+    this.lastPeakFreq = peakFreq;
+
+    if (!this.toneOn) this.noiseRms = 0.99 * this.noiseRms + 0.01 * rms;
+
+    const loud = rms > Math.max(ABS_RMS_FLOOR, this.noiseRms * RMS_OVER_NOISE);
+    const needDb = this.toneOn ? this.squelchDb - SQUELCH_HOLD_DB : this.squelchDb;
+    const tol = this.toneOn ? FREQ_HOLD_HZ : FREQ_LOCK_HZ;
+    const locked = Math.abs(peakFreq - this.lockFreq) <= tol;
+    const good = loud && snrDb >= needDb && purity >= TONE_PURITY_MIN;
+
+    if (this.toneOn) {
+      if (good && locked) {
+        this.bad = 0;
+        this.lockFreq = 0.9 * this.lockFreq + 0.1 * peakFreq;
+        this.lastFreq = this.lockFreq;
+      } else {
+        this.bad++;
+        if (this.bad >= MIN_OFF_BLOCKS) { this.toneOn = false; this.stable = 0; }
+      }
+    } else {
+      if (good && locked && this.stable) {
+        this.stable++;
+        this.lockFreq = 0.7 * this.lockFreq + 0.3 * peakFreq;
+      } else if (good) {
+        this.stable = 1;
+        this.lockFreq = peakFreq;
+      } else {
+        this.stable = 0;
+      }
+      if (this.stable >= MIN_ON_BLOCKS) { this.toneOn = true; this.bad = 0; this.lastFreq = this.lockFreq; }
+    }
+    return { toneOn: this.toneOn, freq: this.toneOn ? this.lastFreq : 0, snrDb };
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Morse timing decoder - ported 1:1 from MorseDecoder in morse_dashboard.py
+--------------------------------------------------------------------- */
+class MorseDecoder {
+  constructor(onChar, onWordGap) {
+    this.ditMs = 80.0;
+    this.currentSymbol = "";
+    this.onChar = onChar;
+    this.onWordGap = onWordGap;
+    this.markStart = null;
+    this.gapStart = null;
+    this.state = false;
+    this.recentValid = [];
+    this.pendingSingle = null;
+    this.charsInBurst = 0;
+    this.marks = [];
+    this.primed = false;
+    this.primeBuf = [];
+    this.primeGaps = [];
+  }
+
+  get wpm() { return this.ditMs > 0 ? 1200.0 / this.ditMs : 0; }
+
+  get confidence() {
+    if (!this.recentValid.length) return 100.0;
+    const sum = this.recentValid.reduce((a, b) => a + b, 0);
+    return 100.0 * sum / this.recentValid.length;
+  }
+
+  resetPartial() {
+    this.currentSymbol = "";
+    this.gapStart = null;
+    this.state = false;
+    this.pendingSingle = null;
+    this.charsInBurst = 0;
+    this.primed = false;
+    this.primeBuf = [];
+    this.primeGaps = [];
+    this.marks = [];
+  }
+
+  _adapt(markMs) {
+    this.marks.push(markMs);
+    if (this.marks.length > 24) this.marks.shift();
+    if (this.marks.length < 4) return;
+    const lo = Math.min(...this.marks), hi = Math.max(...this.marks);
+    if (hi / Math.max(lo, 1e-6) <= 2.2) return;
+    const thr = Math.sqrt(lo * hi);
+    const dits = this.marks.filter(v => v < thr), dahs = this.marks.filter(v => v >= thr);
+    if (!dits.length || !dahs.length) return;
+    const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+    const est = 0.5 * (mean(dits) + mean(dahs) / 3.0);
+    const w = this.marks.length < 8 ? 0.5 : 0.2;
+    this.ditMs = Math.min(400, Math.max(15, (1 - w) * this.ditMs + w * est));
+  }
+
+  _flushChar() {
+    if (!this.currentSymbol) return;
+    const morse = this.currentSymbol;
+    this.currentSymbol = "";
+    const text = MORSE_TABLE[morse];
+    this.recentValid.push(text === undefined ? 0 : 1);
+    if (this.recentValid.length > 40) this.recentValid.shift();
+    if (text === undefined) { this.onChar(morse, "", false); return; }
+
+    if (this.charsInBurst === 0 && this.pendingSingle === null) {
+      this.pendingSingle = [morse, text];
+      return;
+    }
+    if (this.pendingSingle !== null) {
+      const [heldMorse, heldText] = this.pendingSingle;
+      this.pendingSingle = null;
+      this.charsInBurst++;
+      this.onChar(heldMorse, heldText, true);
+    }
+    this.charsInBurst++;
+    this.onChar(morse, text, true);
+  }
+
+  _wordGap() {
+    if (this.pendingSingle !== null) {
+      const heldMorse = this.pendingSingle[0];
+      this.pendingSingle = null;
+      if (this.recentValid.length) { this.recentValid.pop(); this.recentValid.push(0); }
+      this.onChar(heldMorse, "", false);
+    }
+    this.onWordGap();
+  }
+
+  _seedFromMarks() {
+    const samples = [...this.marks, ...this.primeGaps].sort((a, b) => a - b);
+    if (!samples.length) return;
+    const groups = [[samples[0]]];
+    for (let i = 1; i < samples.length; i++) {
+      const v = samples[i], cur = groups[groups.length - 1];
+      if (v <= cur[0] * 1.7) cur.push(v); else groups.push([v]);
+    }
+    const base = groups.find(g => g.length >= 2) || groups[0];
+    this.ditMs = Math.min(400, Math.max(15, base.reduce((a, b) => a + b, 0) / base.length));
+  }
+
+  _prime() {
+    this._seedFromMarks();
+    this.primed = true;
+    const buf = this.primeBuf;
+    this.primeBuf = [];
+    this.primeGaps = [];
+    for (const [kind, dur] of buf) this._dispatch(kind, dur, false);
+  }
+
+  _dispatch(kind, dur, adapt = true) {
+    if (kind === "m") {
+      if (adapt) this._adapt(dur);
+      const sym = dur < this.ditMs * 2.0 ? "." : "-";
+      this.currentSymbol += sym;
+    } else {
+      if (dur >= this.ditMs * 2.0) this._flushChar();
+      if (dur >= this.ditMs * 5.0) this._wordGap();
+    }
+  }
+
+  _feed(kind, dur) {
+    if (this.primed) { this._dispatch(kind, dur); return; }
+    this.primeBuf.push([kind, dur]);
+    if (kind === "g") this.primeGaps.push(dur);
+    else {
+      this.marks.push(dur);
+      if (this.marks.length >= 4) this._prime();
+    }
+  }
+
+  update(toneOn, now) {
+    if (toneOn && !this.state) {
+      if (this.gapStart !== null) this._feed("g", (now - this.gapStart) * 1000.0);
+      this.markStart = now;
+      this.state = true;
+    } else if (!toneOn && this.state) {
+      const markMs = (now - this.markStart) * 1000.0;
+      if (markMs >= this.ditMs * 0.3) this._feed("m", markMs);
+      this.gapStart = now;
+      this.state = false;
+    } else if (!toneOn && this.gapStart !== null) {
+      const gapMs = (now - this.gapStart) * 1000.0;
+      if (gapMs >= this.ditMs * 7.0) {
+        if (!this.primed && this.primeBuf.length) this._prime();
+        if (this.currentSymbol) this._flushChar();
+        this._wordGap();
+        this.gapStart = now;
+      } else if (gapMs >= this.ditMs * 2.0 && this.currentSymbol) {
+        this._flushChar();
+      }
+    }
+  }
+}
+
+/* ---------------------------------------------------------------------
+   Phrase book: short-code lookup, ported from the PhraseBook class
+--------------------------------------------------------------------- */
+class PhraseBook {
+  constructor() {
+    this.categories = [];
+    this.byCode = {};
+    this.byPhrase = {};
+    this.longest = 1;
+  }
+  async load(path) {
+    try {
+      const res = await fetch(path);
+      const data = await res.json();
+      for (const cat of data.categories || []) {
+        const entries = [];
+        for (const e of cat.entries || []) {
+          const code = (e.code || "").toUpperCase(), phrase = (e.phrase || "").toUpperCase();
+          if (!code || !phrase) continue;
+          const item = { code, phrase, meaning: e.meaning || "" };
+          entries.push(item);
+          this.byCode[code] = item;
+          this.byPhrase[phrase] = item;
+          this.longest = Math.max(this.longest, phrase.split(" ").length);
+        }
+        this.categories.push({ name: cat.name || "", entries });
+      }
+    } catch (e) { console.warn("phrasebook load failed", e); }
+  }
+  match(words) {
+    if (!words.length) return null;
+    const hit = this.byCode[words[words.length - 1]];
+    if (hit) return [hit, 1];
+    for (let n = Math.min(words.length, this.longest); n > 1; n--) {
+      const h = this.byPhrase[words.slice(-n).join(" ")];
+      if (h) return [h, n];
+    }
+    return null;
+  }
+}
+
+/* ---------------------------------------------------------------------
+   App wiring
+--------------------------------------------------------------------- */
+const book = new PhraseBook();
+book.load("phrasebook.json");
+
+const els = {
+  btnStart: document.getElementById("btnStart"),
+  btnStop: document.getElementById("btnStop"),
+  status: document.getElementById("status"),
+  decoded: document.getElementById("decoded"),
+  squelch: document.getElementById("squelch"),
+  btnClear: document.getElementById("btnClear"),
+  mFreq: document.getElementById("mFreq"),
+  mWpm: document.getElementById("mWpm"),
+  mSnr: document.getElementById("mSnr"),
+  mConf: document.getElementById("mConf"),
+  mCarrier: document.getElementById("mCarrier"),
+  alertBanner: document.getElementById("alertBanner"),
+  txText: document.getElementById("txText"),
+  txWpm: document.getElementById("txWpm"),
+  txHz: document.getElementById("txHz"),
+  btnTx: document.getElementById("btnTx"),
+  btnTxStop: document.getElementById("btnTxStop"),
+  quickPhrases: document.getElementById("quickPhrases"),
+  btnPhraseBook: document.getElementById("btnPhraseBook"),
+  pbDialog: document.getElementById("pbDialog"),
+  pbSearch: document.getElementById("pbSearch"),
+  pbList: document.getElementById("pbList"),
+  pbClose: document.getElementById("pbClose"),
+};
+
+const store = {
+  get(key, fallback) {
+    try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); }
+    catch (e) { return fallback; }
+  },
+  set(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {} },
+};
+
+let squelchDb = store.get("squelchDb", 16.0);
+els.squelch.value = squelchDb;
+els.squelch.addEventListener("change", () => {
+  squelchDb = parseFloat(els.squelch.value) || 16.0;
+  store.set("squelchDb", squelchDb);
+  if (gate) gate.squelchDb = squelchDb;
+});
+
+const DEFAULT_KEYWORDS = ["SOS", "MAYDAY", "CQ"];
+const DEFAULT_PHRASES = ["OK", "ROGER", "THANK YOU", "PLEASE REPEAT", "STANDING BY", "OVER", "OVER AND OUT", "WAIT", "73", "QRZ?"];
+let quickPhrases = store.get("quickPhrases", DEFAULT_PHRASES);
+let keywords = store.get("keywords", DEFAULT_KEYWORDS);
+
+function renderQuickPhrases() {
+  els.quickPhrases.innerHTML = "";
+  for (const p of quickPhrases) {
+    const b = document.createElement("button");
+    b.className = "chip";
+    b.textContent = p;
+    b.onclick = () => transmit(p);
+    els.quickPhrases.appendChild(b);
+  }
+}
+renderQuickPhrases();
+
+/* ------------------------------- receive ------------------------------- */
+let audioCtx = null, analyser = null, gate = null, decoder = null, mediaStream = null;
+let dbData, timeData;
+let wordBuffer = "", wordSnrSamples = [], recentMorse = "";
+let rxWords = [];
+let lastSignalT = 0, burstActive = false;
+let pollTimer = null;
+
+const MAX_DECODED_CHARS = 20000;
+
+function appendDecoded(node) {
+  els.decoded.appendChild(node);
+  while (els.decoded.textContent.length > MAX_DECODED_CHARS && els.decoded.firstChild) {
+    els.decoded.removeChild(els.decoded.firstChild);
+  }
+  els.decoded.scrollTop = els.decoded.scrollHeight;
+}
+function appendText(text, cls) {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  span.textContent = text;
+  appendDecoded(span);
+}
+
+function flashAlert(msg) {
+  els.alertBanner.textContent = msg;
+  els.alertBanner.style.display = "block";
+  appendText("\n[" + msg + "]\n", "alert");
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200]);
+  setTimeout(() => { els.alertBanner.style.display = "none"; }, 4000);
+}
+
+function checkKeywordAlerts(word) {
+  if (keywords.includes(word)) flashAlert("Keyword: " + word);
+}
+
+function checkPhrasebook(word, avgSnr) {
+  rxWords.push(word);
+  if (rxWords.length > 16) rxWords.shift();
+  if (avgSnr < squelchDb + PHRASE_SNR_MARGIN_DB) return;
+  const found = book.match(rxWords);
+  if (!found) return;
+  const [entry, consumed] = found;
+  rxWords.splice(rxWords.length - consumed, consumed);
+  const div = document.createElement("div");
+  div.innerHTML = "\n   = " + entry.phrase.replace(/[<>&]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;"}[c]));
+  div.className = "expand";
+  appendDecoded(div);
+  if (entry.meaning) {
+    const m = document.createElement("div");
+    m.textContent = "     (" + entry.meaning + ")";
+    m.className = "meaning";
+    appendDecoded(m);
+  }
+}
+
+function onChar(morse, text, valid) {
+  if (!valid) return;
+  wordBuffer += text;
+  appendText(text);
+}
+function onWordGap() {
+  const avgSnr = wordSnrSamples.length
+    ? wordSnrSamples.reduce((a, b) => a + b, 0) / wordSnrSamples.length : 0;
+  wordSnrSamples = [];
+  const word = wordBuffer;
+  wordBuffer = "";
+  if (word) {
+    appendText(" ");
+    checkKeywordAlerts(word);
+    checkPhrasebook(word, avgSnr);
+  }
+}
+
+async function startListening() {
+  try {
+    mediaStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+    });
+  } catch (e) {
+    alert("Microphone access was denied or unavailable:\n" + e.message);
+    return;
+  }
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const source = audioCtx.createMediaStreamSource(mediaStream);
+  analyser = audioCtx.createAnalyser();
+  analyser.fftSize = 2048;
+  analyser.smoothingTimeConstant = 0;
+  source.connect(analyser);
+  dbData = new Float32Array(analyser.frequencyBinCount);
+  timeData = new Float32Array(analyser.fftSize);
+
+  gate = new ToneGate(audioCtx.sampleRate, analyser.fftSize, squelchDb);
+  decoder = new MorseDecoder(onChar, onWordGap);
+  wordBuffer = ""; wordSnrSamples = []; rxWords = []; recentMorse = "";
+  lastSignalT = audioCtx.currentTime; burstActive = false;
+
+  els.btnStart.disabled = true;
+  els.btnStop.disabled = false;
+  els.status.textContent = "LISTENING";
+  els.status.style.color = "var(--green)";
+
+  pollTimer = setInterval(pollTick, POLL_MS);
+}
+
+function pollTick() {
+  if (!analyser) return;
+  analyser.getFloatFrequencyData(dbData);
+  analyser.getFloatTimeDomainData(timeData);
+  const now = audioCtx.currentTime;
+  const { toneOn, freq, snrDb } = gate.process(dbData, timeData);
+
+  if (toneOn) { lastSignalT = now; wordSnrSamples.push(snrDb); burstActive = true; }
+  else if (burstActive && now - lastSignalT > BURST_IDLE_RESET) {
+    burstActive = false;
+    decoder.resetPartial();
+    wordSnrSamples = [];
+    recentMorse = "";
+  }
+  decoder.update(toneOn, now);
+
+  els.mFreq.textContent = toneOn && freq ? Math.round(freq) + " Hz"
+    : (gate.lastPeakFreq ? Math.round(gate.lastPeakFreq) + " Hz" : "--- Hz");
+  els.mWpm.textContent = Math.round(decoder.wpm) + " WPM";
+  els.mSnr.textContent = snrDb.toFixed(1) + " dB";
+  els.mConf.textContent = Math.round(decoder.confidence) + " %";
+  els.mCarrier.textContent = toneOn ? "ON" : "OFF";
+  els.mCarrier.style.color = toneOn ? "var(--green)" : "var(--dim)";
+}
+
+function stopListening() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = null;
+  if (mediaStream) mediaStream.getTracks().forEach(t => t.stop());
+  if (audioCtx) audioCtx.close();
+  audioCtx = null; analyser = null; gate = null; mediaStream = null;
+  els.btnStart.disabled = false;
+  els.btnStop.disabled = true;
+  els.status.textContent = "STOPPED";
+  els.status.style.color = "var(--dim)";
+  els.mCarrier.textContent = "OFF";
+}
+
+els.btnStart.onclick = startListening;
+els.btnStop.onclick = stopListening;
+els.btnClear.onclick = () => { els.decoded.innerHTML = ""; };
+
+/* ------------------------------- transmit ------------------------------- */
+let txCtx = null, txOsc = null, txGain = null, txActive = false, txTimer = null;
+
+function buildTxPlan(text, wpm, freq) {
+  const dit = 1.2 / wpm;
+  const marks = [];
+  const events = []; // {start, dur, on}
+  let total = 0;
+  const words = text.toUpperCase().split(/\s+/).filter(Boolean);
+  words.forEach((word, wi) => {
+    for (const ch of word) {
+      const code = TEXT_TO_MORSE[ch];
+      if (!code) continue;
+      marks.push([ch, code, total]);
+      for (const sym of code) {
+        const dur = sym === "." ? dit : 3 * dit;
+        events.push({ start: total, dur, on: true });
+        total += dur;
+        events.push({ start: total, dur: dit, on: false });
+        total += dit;
+      }
+      total += 2 * dit; // char gap totals 3 dits
+    }
+    if (wi < words.length - 1) {
+      marks.push([" ", "", total]);
+      total += 4 * dit; // word gap totals 7 dits
+    }
+  });
+  return { events, marks, total, freq };
+}
+
+function transmit(text) {
+  if (txActive) return;
+  text = (text === undefined ? els.txText.value : text).trim();
+  if (!text) return;
+  const wpm = parseFloat(els.txWpm.value) || 20.0;
+  const freq = parseFloat(els.txHz.value) || 700.0;
+  const plan = buildTxPlan(text, wpm, freq);
+  if (!plan.marks.length) return;
+
+  if (els.txText.value.trim() === text) els.txText.value = "";
+  store.set("lastTx", text);
+
+  txCtx = new (window.AudioContext || window.webkitAudioContext)();
+  txOsc = txCtx.createOscillator();
+  txOsc.frequency.value = freq;
+  txGain = txCtx.createGain();
+  txGain.gain.value = 0;
+  txOsc.connect(txGain).connect(txCtx.destination);
+
+  const t0 = txCtx.currentTime + 0.05;
+  const ramp = 0.005;
+  for (const ev of plan.events) {
+    if (!ev.on) continue;
+    const s = t0 + ev.start, e = t0 + ev.start + ev.dur;
+    txGain.gain.setValueAtTime(0, s);
+    txGain.gain.linearRampToValueAtTime(0.8, Math.min(s + ramp, e));
+    txGain.gain.setValueAtTime(0.8, Math.max(e - ramp, s));
+    txGain.gain.linearRampToValueAtTime(0, e);
+  }
+  txOsc.start(t0);
+  txOsc.stop(t0 + plan.total + 0.05);
+
+  txActive = true;
+  els.btnTx.disabled = true;
+  els.btnTxStop.disabled = false;
+  els.status.textContent = "TRANSMITTING";
+  els.status.style.color = "var(--orange)";
+  appendText("\n>> TX: ");
+
+  let i = 0;
+  const startWall = performance.now() / 1000;
+  txTimer = setInterval(() => {
+    const elapsed = performance.now() / 1000 - startWall;
+    while (i < plan.marks.length && plan.marks[i][2] <= elapsed) {
+      appendText(plan.marks[i][0] || " ");
+      i++;
+    }
+    if (elapsed > plan.total + 0.4) stopTx();
+  }, 20);
+
+  txOsc.onended = () => { if (txActive) stopTx(); };
+}
+
+function stopTx() {
+  if (txTimer) clearInterval(txTimer);
+  txTimer = null;
+  if (txOsc) { try { txOsc.stop(); } catch (e) {} }
+  if (txCtx) txCtx.close();
+  txOsc = null; txGain = null; txCtx = null;
+  txActive = false;
+  els.btnTx.disabled = false;
+  els.btnTxStop.disabled = true;
+  els.status.textContent = pollTimer ? "LISTENING" : "STOPPED";
+  els.status.style.color = pollTimer ? "var(--green)" : "var(--dim)";
+}
+
+els.btnTx.onclick = () => transmit();
+els.btnTxStop.onclick = stopTx;
+
+/* ----------------------------- phrase book ----------------------------- */
+function renderPhraseBook(filter) {
+  filter = (filter || "").toUpperCase();
+  els.pbList.innerHTML = "";
+  for (const cat of book.categories) {
+    const entries = cat.entries.filter(e =>
+      !filter || e.phrase.includes(filter) || e.code.includes(filter) || e.meaning.toUpperCase().includes(filter));
+    if (!entries.length) continue;
+    const h = document.createElement("div");
+    h.className = "pb-cat";
+    h.textContent = cat.name;
+    els.pbList.appendChild(h);
+    for (const e of entries) {
+      const row = document.createElement("div");
+      row.className = "pb-row";
+      row.innerHTML = `<div><div class="txt">${e.phrase}</div>${e.meaning ? `<div class="meaning">${e.meaning}</div>` : ""}</div>`;
+      const btns = document.createElement("div");
+      const codeBtn = document.createElement("button");
+      codeBtn.className = "chip"; codeBtn.textContent = e.code;
+      codeBtn.onclick = () => { transmit(e.code); els.pbDialog.close(); };
+      const fullBtn = document.createElement("button");
+      fullBtn.textContent = "Send"; fullBtn.style.marginLeft = "6px";
+      fullBtn.onclick = () => { transmit(e.phrase); els.pbDialog.close(); };
+      btns.appendChild(codeBtn); btns.appendChild(fullBtn);
+      row.appendChild(btns);
+      els.pbList.appendChild(row);
+    }
+  }
+}
+els.btnPhraseBook.onclick = () => { renderPhraseBook(""); els.pbSearch.value = ""; els.pbDialog.showModal(); };
+els.pbClose.onclick = () => els.pbDialog.close();
+els.pbSearch.oninput = () => renderPhraseBook(els.pbSearch.value);
+
+/* ------------------------------- service worker ------------------------ */
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  });
+}
+</script>
+</body>
+</html>

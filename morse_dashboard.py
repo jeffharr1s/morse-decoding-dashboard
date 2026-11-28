@@ -56,7 +56,9 @@ except ImportError:
 # Configuration
 # ----------------------------------------------------------------------------
 SAMPLE_RATE = 44100
-BLOCK_SIZE = 512                  # ~11.6 ms per block, good to ~35 WPM
+BLOCK_SIZE = 512                  # ~11.6 ms per block, good to ~30 WPM
+FFT_SIZE = 4096                   # zero-padded FFT for the block above - see
+                                   # FREQ_LOCK_HZ for why the padding matters
 FREQ_MIN, FREQ_MAX = 250, 1600    # expected CW tone range (Hz)
 HISTORY_SECONDS = 120             # performance graph window
 BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
@@ -64,13 +66,60 @@ BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
 # --- Signal gating (these are what keep silence from decoding as ETETT) -----
 DEFAULT_SQUELCH_DB = 14.0   # peak-vs-band SNR needed to open the gate
 SQUELCH_HOLD_DB = 6.0       # gate stays open this many dB below squelch
-FREQ_LOCK_HZ = 45.0         # acquisition: tone must hold one FFT bin (~86 Hz)
+# A bare 512-sample FFT gives ~86 Hz bins, so two unrelated noise bursts land
+# in "the same bin" by pure chance far more often than intuition suggests -
+# this is what let room/RF noise re-acquire as if it were a held tone even
+# after the block-RMS and SNR gates above.  Zero-padding the FFT to FFT_SIZE
+# doesn't add latency (still only 512 real samples per block) but sharpens
+# the peak estimate to ~10.8 Hz/bin, so the lock tolerance below can require
+# real frequency agreement instead of "within a bin's width of noise".
+FREQ_LOCK_HZ = 15.0         # acquisition: tone must hold within ~1.4 bins
 FREQ_HOLD_HZ = 110.0        # sustain: allow warble/drift on an acquired tone
 # These two must stay equal.  The gate opens (n-1) blocks late and closes
 # (n-1) blocks late, so matching them cancels the bias out of mark and gap
 # durations instead of shaving a block off every mark.
-MIN_ON_BLOCKS = 2           # consecutive stable blocks before "tone on"
-MIN_OFF_BLOCKS = 2          # consecutive bad blocks before "tone off"
+# Raised from 2 to 3: two matching blocks in a row still happens by pure
+# chance often enough for noise to fake a held tone (see FREQ_LOCK_HZ above);
+# three in a row is a much rarer coincidence.  Costs some top speed - a dit
+# needs to clearly outlast 3 blocks (~35 ms) to be recognized reliably, which
+# tests out solidly to ~30 WPM on a clean tone and degrades above that.  A
+# real radio (warble, static) will be worse than a clean synthetic test, so
+# treat this as an upper bound.  Lower back to 2 if you need faster decode
+# and can tolerate more false positives.
+MIN_ON_BLOCKS = 3           # consecutive stable blocks before "tone on"
+MIN_OFF_BLOCKS = 3          # consecutive bad blocks before "tone off"
+# Release relative to the mark's own level, not an absolute SNR.  Heard over
+# the air (speaker -> room -> mic), every tone rings on for tens of ms after
+# it stops.  That tail is still a clean, locked tone sitting far above the
+# band floor - measured ~35 dB SNR while its level had already fallen 30 dB -
+# so an SNR threshold never sees the gap, and the louder the signal the worse
+# it gets.  Intra-character gaps vanished and whole letters merged into one
+# mark ("CQ CQ" decoded as "MMN").  The tone's level against its own peak
+# does drop at once, so the gate releases when it falls RELEASE_DB below that
+# peak.  The peak is then held, decaying REF_DECAY_DB per block, and a new
+# mark must come back within RELEASE_DB of it - otherwise the fading tail,
+# still a perfectly good-looking tone, would immediately re-open the gate.
+# 6 dB measured best against real speaker->mic recordings, a measured
+# ring-out model (tools/roundtrip_test.py ROOM pass) and a few dB of level
+# flutter: 10 dB still let 25 WPM gaps vanish; 5 dB chopped fluttering marks.
+RELEASE_DB = 6.0
+REF_DECAY_DB = 1.0          # per block (~86 dB/s): gone in a few hundred ms
+# Once the level is FAST_OFF_DB below the peak the tone has unambiguously
+# ended, so each such block counts FAST_OFF_STEP toward MIN_OFF_BLOCKS.  The
+# release already trails the real key-up by the fade down to RELEASE_DB;
+# without this the gate closes ~1.5 blocks later than it opens, which
+# swallows a 25 WPM gap whole.  A step of 3 (close at once) is too eager: the
+# block straddling a clean key-up already reads as a deep drop.
+FAST_OFF_DB = 12.0
+FAST_OFF_STEP = 2
+# Fraction of in-band energy required in the peak's own mainlobe.  A CW tone
+# (or a whistle) is one sinusoid and lands near 0.95+.  A voice is several
+# simultaneous harmonics and formants, so even a clear, steady pitch only
+# carries a minority share - a synthetic vowel measured ~0.4 in testing.
+# This is the check that keeps talking near the mic from decoding as Morse,
+# which SNR and frequency-lock alone do not address (a sustained vowel can
+# hold one dominant pitch just as steadily as a real tone does).
+TONE_PURITY_MIN = 0.65
 ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 # Deliberately low.  Broadband RMS is a poor signal test - a real tone can sit
 # at the same total power as room hiss - so this only rejects near-silence and
@@ -79,10 +128,20 @@ ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 RMS_OVER_NOISE = 1.15       # block RMS must beat the tracked noise RMS by this
 BURST_IDLE_RESET = 6.0      # seconds of quiet that ends a receive burst
 POP_AFTER_MARKS = 3         # marks in a burst before forcing window to front
+MAX_TEXT_LINES = 2000       # trim the decoded-text pane above this many lines
+# A 2-letter phrasebook code is only 2 letters of "coincidence" away from any
+# noise-decoded word - 130 of the 676 possible two-letter combinations are a
+# real code, about 19%.  A borderline word (SNR just barely over squelch) is
+# exactly the kind the gate above still occasionally lets through, so require
+# a comfortable margin before trusting a match enough to announce it as a
+# phrase.  The raw decoded letters still show either way - this only gates
+# the confident "here is what that meant" annotation.
+PHRASE_SNR_MARGIN_DB = 6.0
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 LOG_DIR = os.path.join(APP_DIR, "logs")
 CONFIG_PATH = os.path.join(APP_DIR, "morse_config.json")
+PHRASEBOOK_PATH = os.path.join(APP_DIR, "phrasebook.json")
 
 DEFAULT_PHRASES = [
     "OK", "ROGER", "THANK YOU", "PLEASE REPEAT", "STANDING BY",
@@ -125,7 +184,8 @@ class ToneDetector:
     def __init__(self, squelch_db=DEFAULT_SQUELCH_DB):
         self.squelch_db = squelch_db
         self.window = np.hanning(BLOCK_SIZE)
-        self.freqs = np.fft.rfftfreq(BLOCK_SIZE, 1.0 / SAMPLE_RATE)
+        self.pad_factor = FFT_SIZE // BLOCK_SIZE
+        self.freqs = np.fft.rfftfreq(FFT_SIZE, 1.0 / SAMPLE_RATE)
         band = (self.freqs >= FREQ_MIN) & (self.freqs <= FREQ_MAX)
         self.band_idx = np.where(band)[0]
         self.noise_rms = ABS_RMS_FLOOR
@@ -136,6 +196,7 @@ class ToneDetector:
         self.last_freq = 0.0
         self.last_snr_db = 0.0
         self.last_peak_freq = 0.0     # strongest in-band tone, gate or no gate
+        self.ref_db = -200.0          # recent mark peak level, see RELEASE_DB
 
     def measure(self, block):
         """Read the block without touching any gate state.
@@ -143,25 +204,46 @@ class ToneDetector:
         Used for the live meters while transmitting, so our own tone cannot
         pollute the noise tracking that the receive gate depends on.
         """
-        spec = np.abs(np.fft.rfft(block * self.window))
+        spec = np.abs(np.fft.rfft(block * self.window, n=FFT_SIZE))
         band = spec[self.band_idx]
         peak_i = int(np.argmax(band))
         peak_mag = float(band[peak_i])
         peak_freq = float(self.freqs[self.band_idx[peak_i]])
 
+        # Exclusion width is in original (non-padded) bins: the Hanning
+        # mainlobe for a BLOCK_SIZE-sample window is a couple of those bins
+        # wide regardless of how finely we've zero-padded the FFT, so this
+        # must scale with the padding factor or a real tone's own mainlobe
+        # leaks into its noise reference and understates its SNR.
         mask = np.ones(len(band), dtype=bool)
-        lo, hi = max(0, peak_i - 2), min(len(band), peak_i + 3)
+        excl = 2 * self.pad_factor
+        lo, hi = max(0, peak_i - excl), min(len(band), peak_i + excl + 1)
         mask[lo:hi] = False
         noise = float(np.median(band[mask])) if mask.any() else 1e-9
         noise = max(noise, 1e-9)
 
         snr_db = 20.0 * float(np.log10(max(peak_mag / noise, 1e-6)))
         rms = float(np.sqrt(np.mean(block ** 2)))
-        return peak_freq, snr_db, rms
+
+        # Tonality: what fraction of the in-band energy sits in the peak's
+        # own mainlobe.  A CW carrier is one sinusoid, so nearly all of it
+        # does.  A voice is several simultaneous harmonics plus formants, so
+        # even a clearly dominant pitch only accounts for a minority of the
+        # total - this is what tells a whistled/keyed tone apart from
+        # someone talking near the mic, which the SNR check alone cannot.
+        total_energy = float(np.sum(band.astype(np.float64) ** 2)) + 1e-12
+        peak_energy = float(np.sum(band[lo:hi].astype(np.float64) ** 2))
+        purity = peak_energy / total_energy
+
+        level_db = 20.0 * float(np.log10(max(peak_mag, 1e-9)))
+        return peak_freq, snr_db, rms, purity, level_db
 
     def process(self, block):
-        peak_freq, snr_db, rms = self.measure(block)
+        peak_freq, snr_db, rms, purity, level_db = self.measure(block)
         self.last_snr_db = snr_db
+        if not self.tone_on:
+            self.ref_db = max(self.ref_db - REF_DECAY_DB, -200.0)
+        near = level_db >= self.ref_db - RELEASE_DB
 
         if not self.tone_on:
             self.noise_rms = 0.99 * self.noise_rms + 0.01 * rms
@@ -173,16 +255,20 @@ class ToneDetector:
         # so FM warble on a walkie-talkie cannot chop a mark in half.
         tol = FREQ_HOLD_HZ if self.tone_on else FREQ_LOCK_HZ
         locked = abs(peak_freq - self.lock_freq) <= tol
-        good = loud and snr_db >= need_db
+        good = (loud and near and snr_db >= need_db
+                and purity >= TONE_PURITY_MIN)
         self.last_peak_freq = peak_freq
 
         if self.tone_on:
             if good and locked:
                 self.bad = 0
+                self.ref_db = max(self.ref_db, level_db)
                 self.lock_freq = 0.9 * self.lock_freq + 0.1 * peak_freq
                 self.last_freq = self.lock_freq
             else:
-                self.bad += 1
+                # Deep drop = tone has clearly ended; see FAST_OFF_DB.
+                self.bad += (FAST_OFF_STEP
+                             if level_db < self.ref_db - FAST_OFF_DB else 1)
                 if self.bad >= MIN_OFF_BLOCKS:
                     self.tone_on = False
                     self.stable = 0
@@ -198,6 +284,7 @@ class ToneDetector:
             if self.stable >= MIN_ON_BLOCKS:
                 self.tone_on = True
                 self.bad = 0
+                self.ref_db = max(self.ref_db, level_db)
                 self.last_freq = self.lock_freq
 
         return self.tone_on, self.last_freq if self.tone_on else 0.0, snr_db
@@ -222,13 +309,18 @@ class MorseDecoder:
         self.mark_start = None
         self.gap_start = None
         self.state = False
-        self.valid_chars = 0
-        self.total_chars = 0
+        # Rolling window, not a lifetime count: most noise-decoded symbols
+        # still map to *some* letter (E/T/I/S/H/N are the shortest patterns
+        # and the easiest for a stray blip to fake), so a cumulative ratio
+        # only ever climbs and stays high - it can't reflect a bad patch of
+        # decoding once enough good history has piled up ahead of it.
+        self.recent_valid = deque(maxlen=40)
         self.pending_single = None     # held-back first char, see _flush_char
         self.chars_in_burst = 0
         self.marks = deque(maxlen=24)  # recent mark durations, ms
         self.primed = False            # have we learned the sender's speed?
         self.prime_buf = []            # events held back while learning
+        self.prime_gaps = []           # gap durations seen while learning
 
     @property
     def wpm(self):
@@ -236,9 +328,9 @@ class MorseDecoder:
 
     @property
     def confidence(self):
-        if self.total_chars == 0:
+        if not self.recent_valid:
             return 100.0
-        return 100.0 * self.valid_chars / self.total_chars
+        return 100.0 * sum(self.recent_valid) / len(self.recent_valid)
 
     def reset_partial(self):
         """End a burst: drop in-flight state and re-learn speed next time.
@@ -254,6 +346,7 @@ class MorseDecoder:
         self.chars_in_burst = 0
         self.primed = False
         self.prime_buf = []
+        self.prime_gaps = []
         self.marks.clear()
 
     def _adapt(self, mark_ms):
@@ -267,31 +360,28 @@ class MorseDecoder:
         """
         self.marks.append(mark_ms)
         arr = np.asarray(self.marks, dtype=float)
+        if len(arr) < 4:
+            return          # priming already seeded a usable estimate
 
-        if len(arr) >= 4:
-            lo, hi = float(arr.min()), float(arr.max())
-            if hi / max(lo, 1e-6) > 1.8:
-                # Both dits and dahs present.  Split at the geometric mean,
-                # which sits naturally between a 1x and a 3x cluster.
-                thr = float(np.sqrt(lo * hi))
-                dits, dahs = arr[arr < thr], arr[arr >= thr]
-                if len(dits) and len(dahs):
-                    est = 0.5 * (dits.mean() + dahs.mean() / 3.0)
-                elif len(dits):
-                    est = dits.mean()
-                else:
-                    est = dahs.mean() / 3.0
-            else:
-                # One cluster only; treat a uniform run as dits.
-                est = float(arr.mean())
-            # Converge hard while the burst is young, then settle down.
-            w = 0.5 if len(arr) < 8 else 0.2
-            self.dit_ms = (1.0 - w) * self.dit_ms + w * est
-        else:
-            # Bootstrap on the first few marks of a cold start.
-            self.dit_ms = 0.5 * self.dit_ms + 0.5 * min(mark_ms, self.dit_ms * 3)
+        lo, hi = float(arr.min()), float(arr.max())
+        # True dit:dah is 1:3, so require clear separation before splitting.
+        # Block quantisation alone spreads identical dits by up to ~1.3x.
+        if hi / max(lo, 1e-6) <= 2.2:
+            # A uniform run carries no dit/dah information at all - "MO" is
+            # five dahs and no dits - so leave the estimate alone.  Reading
+            # such a run as dits triples dit_ms and the next real dah then
+            # decodes as a dit.
+            return
 
-        self.dit_ms = float(np.clip(self.dit_ms, 15.0, 400.0))
+        thr = float(np.sqrt(lo * hi))
+        dits, dahs = arr[arr < thr], arr[arr >= thr]
+        if not (len(dits) and len(dahs)):
+            return
+        est = 0.5 * (float(dits.mean()) + float(dahs.mean()) / 3.0)
+        # Converge quickly while the burst is young, then settle.
+        w = 0.5 if len(arr) < 8 else 0.2
+        self.dit_ms = float(np.clip((1.0 - w) * self.dit_ms + w * est,
+                                    15.0, 400.0))
 
     def _flush_char(self):
         if not self.current_symbol:
@@ -299,11 +389,10 @@ class MorseDecoder:
         morse = self.current_symbol
         self.current_symbol = ""
         text = MORSE_TABLE.get(morse)
-        self.total_chars += 1
+        self.recent_valid.append(0 if text is None else 1)
         if text is None:
             self.on_char(morse, "", False)
             return
-        self.valid_chars += 1
 
         # Hold back the very first character of a burst until a second one
         # confirms it.  Noise arrives as isolated blips; real traffic arrives
@@ -323,37 +412,56 @@ class MorseDecoder:
 
     def _word_gap(self):
         if self.pending_single is not None:
-            # Never confirmed by a following character: it was noise.
+            # Never confirmed by a following character: it was noise.  It was
+            # optimistically recorded as valid in _flush_char; correct that
+            # now that it's been unmasked, so confidence reflects reality.
             held_morse = self.pending_single[0]
             self.pending_single = None
-            self.valid_chars = max(0, self.valid_chars - 1)
+            if self.recent_valid:
+                self.recent_valid.pop()
+                self.recent_valid.append(0)
             self.on_char(held_morse, "", False)
         self.on_gap_word()
 
     def _seed_from_marks(self):
-        """Set dit length outright from the marks collected while priming."""
-        if not self.marks:
+        """Set dit length outright from what was collected while priming.
+
+        Marks are used first when they show both a short and a long cluster.
+        When every mark happens to be the same length - "OT" is four dahs in
+        a row - marks carry no scale information at all, and assuming they
+        are dits inflates every threshold threefold and merges the whole
+        burst into one symbol.  Gaps settle it: the inter-element gap is
+        exactly one dit and is the shortest gap in any transmission.
+        """
+        # Every duration in Morse is 1, 3, or 7 dit units, so marks and gaps
+        # pooled together form clusters at those multiples rather than a
+        # smooth spread.  The dit is the mean of the smallest cluster.
+        #
+        # Pooling marks with gaps is what makes this work when every mark
+        # happens to be a dah ("OT" is four in a row): the inter-element gaps
+        # are still exactly one dit.  Requiring two members rejects a lone
+        # detector glitch, which as a bare minimum would drag the estimate far
+        # too low and shatter the burst into single elements.
+        samples = sorted(list(self.marks) + list(self.prime_gaps))
+        if not samples:
             return
-        arr = np.asarray(self.marks, dtype=float)
-        lo, hi = float(arr.min()), float(arr.max())
-        if hi / max(lo, 1e-6) > 1.8:
-            thr = float(np.sqrt(lo * hi))
-            dits, dahs = arr[arr < thr], arr[arr >= thr]
-            if len(dits) and len(dahs):
-                est = 0.5 * (dits.mean() + dahs.mean() / 3.0)
-            elif len(dits):
-                est = dits.mean()
+        groups, cur = [], [samples[0]]
+        for v in samples[1:]:
+            if v <= cur[0] * 1.7:
+                cur.append(v)
             else:
-                est = dahs.mean() / 3.0
-        else:
-            est = float(arr.mean())
-        self.dit_ms = float(np.clip(est, 15.0, 400.0))
+                groups.append(cur)
+                cur = [v]
+        groups.append(cur)
+        base = next((g for g in groups if len(g) >= 2), groups[0])
+        self.dit_ms = float(np.clip(sum(base) / len(base), 15.0, 400.0))
 
     def _prime(self):
         """Lock in the speed estimate, then replay what we held back."""
         self._seed_from_marks()
         self.primed = True
         buf, self.prime_buf = self.prime_buf, []
+        self.prime_gaps = []
         # Replay without adapting: these marks are the evidence the estimate
         # was just derived from, so re-feeding them would double-count them
         # and drag dit_ms back toward the cold-start guess.
@@ -385,7 +493,9 @@ class MorseDecoder:
             self._dispatch(kind, dur)
             return
         self.prime_buf.append((kind, dur))
-        if kind == "m":
+        if kind == "g":
+            self.prime_gaps.append(dur)
+        else:
             self.marks.append(dur)
             if len(self.marks) >= 4:
                 self._prime()
@@ -418,6 +528,71 @@ class MorseDecoder:
                 self.gap_start = now  # avoid repeated word gaps
             elif gap_ms >= self.dit_ms * 2.0 and self.current_symbol:
                 self._flush_char()
+
+
+# ----------------------------------------------------------------------------
+# Phrase codebook
+# ----------------------------------------------------------------------------
+class PhraseBook:
+    """Short codes standing in for full canned phrases.
+
+    Morse charges by the element, so a long sentence is expensive to send:
+    the average phrase here costs about 172 elements against 26 for its code,
+    which at 20 WPM is 10.3 seconds versus 1.5.  Sending the code and
+    expanding it on arrival buys back most of that airtime.
+    """
+
+    def __init__(self, path=PHRASEBOOK_PATH):
+        self.categories = []
+        self.by_code = {}
+        self.by_phrase = {}
+        self.longest = 1              # words in the longest phrase
+        self.load(path)
+
+    def load(self, path):
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return
+        for cat in data.get("categories", []):
+            entries = []
+            for e in cat.get("entries", []):
+                code, phrase = e.get("code", ""), e.get("phrase", "")
+                if not code or not phrase:
+                    continue
+                item = {"code": code, "phrase": phrase,
+                        "meaning": e.get("meaning", ""),
+                        "category": cat.get("name", "")}
+                entries.append(item)
+                self.by_code[code] = item
+                self.by_phrase[phrase] = item
+                self.longest = max(self.longest, len(phrase.split()))
+            if entries:
+                self.categories.append({"name": cat.get("name", ""),
+                                        "entries": entries})
+
+    @property
+    def count(self):
+        return len(self.by_code)
+
+    def match(self, words):
+        """Find a code or a full phrase at the tail of recent decoded words.
+
+        Returns (entry, words_consumed) or None.  Codes are checked first
+        since they are the common case; full phrases are matched longest
+        first so a phrase never loses to one of its own prefixes.
+        """
+        if not words:
+            return None
+        hit = self.by_code.get(words[-1])
+        if hit:
+            return hit, 1
+        for n in range(min(len(words), self.longest), 1, -1):
+            hit = self.by_phrase.get(" ".join(words[-n:]))
+            if hit:
+                return hit, n
+        return None
 
 
 # ----------------------------------------------------------------------------
@@ -461,12 +636,16 @@ class MorseDashboard(tk.Tk):
 
         self.recent_morse = ""        # rolling raw symbol buffer
         self.word_buffer = ""         # current word being built
+        self.word_snr = []            # per-block SNR while tone is on, this word
         self.last_tx = ""             # last transmitted message
         self.burst_active = False     # a receive burst is in progress
         self.last_signal_t = 0.0
         self.burst_marks = 0          # gated marks so far this burst
         self.popped = False           # already forced to front this burst
         self.peak_freq = 0.0          # strongest in-band tone, gate or no gate
+        self.book = PhraseBook()
+        self.rx_words = deque(maxlen=16)   # recent decoded words, for lookup
+        self.book_win = None
 
         # Transmit follow-along state
         self.tx_marks = []            # (char, morse, start_seconds)
@@ -528,6 +707,8 @@ class MorseDashboard(tk.Tk):
         self.btn_stop.pack(side="left", padx=6)
         ttk.Button(top, text="Clear Text", command=self._clear_text)\
             .pack(side="left", padx=6)
+        ttk.Button(top, text="Phrase Book",
+                   command=self._open_phrasebook).pack(side="left")
 
         tk.Label(top, text="Squelch", fg="#8b98a5", bg="#101418",
                  font=("Segoe UI", 9)).pack(side="left", padx=(14, 2))
@@ -592,11 +773,20 @@ class MorseDashboard(tk.Tk):
         self.text.tag_configure("txcur", foreground="#101418",
                                 background="#f0a35e",
                                 font=("Consolas", 16, "bold"))
+        self.text.tag_configure("expand", foreground="#5eb1f0",
+                                font=("Consolas", 15, "bold"))
+        self.text.tag_configure("meaning", foreground="#8b98a5",
+                                font=("Consolas", 12, "italic"))
 
         # Symbol strip (raw dits/dahs)
         self.symbol_lbl = tk.Label(self, text="", fg="#f0c674", bg="#101418",
                                    font=("Consolas", 13), anchor="w")
         self.symbol_lbl.pack(fill="x", padx=14)
+
+        # Last decoded phrase-book expansion
+        self.expand_lbl = tk.Label(self, text="", fg="#5eb1f0", bg="#101418",
+                                   font=("Consolas", 12, "bold"), anchor="w")
+        self.expand_lbl.pack(fill="x", padx=14)
 
         # Transmit panel
         tx_frame = tk.LabelFrame(self, text=" Transmit (plays Morse tone "
@@ -741,6 +931,150 @@ class MorseDashboard(tk.Tk):
         lbl.pack()
         return lbl
 
+    # ---------------------------------------------------------- phrasebook --
+    def _open_phrasebook(self):
+        if self.book_win is not None and self.book_win.winfo_exists():
+            self.book_win.deiconify()
+            self.book_win.lift()
+            return
+        if not self.book.count:
+            messagebox.showinfo(
+                "Phrase Book",
+                f"No phrases loaded.\n\nExpected:\n{PHRASEBOOK_PATH}")
+            return
+
+        win = tk.Toplevel(self)
+        self.book_win = win
+        win.title(f"Phrase Book — {self.book.count} phrases")
+        win.geometry("820x620")
+        win.configure(bg="#101418")
+
+        style = ttk.Style(win)
+        style.configure("Book.Treeview", background="#0a0d10",
+                        fieldbackground="#0a0d10", foreground="#c9d4de",
+                        rowheight=22)
+        style.configure("Book.Treeview.Heading", background="#181f26",
+                        foreground="#c9d4de")
+
+        head = tk.Frame(win, bg="#101418")
+        head.pack(fill="x", padx=10, pady=(10, 4))
+        tk.Label(head, text="Search", fg="#8b98a5", bg="#101418",
+                 font=("Segoe UI", 9)).pack(side="left", padx=(0, 4))
+        self.book_search = tk.Entry(head, bg="#0a0d10", fg="#c9d4de",
+                                    insertbackground="#c9d4de", width=32)
+        self.book_search.pack(side="left")
+        self.book_search.bind("<KeyRelease>", lambda e: self._book_fill())
+        tk.Label(head, text="code, phrase, or meaning", fg="#5c6a76",
+                 bg="#101418", font=("Segoe UI", 8)).pack(side="left", padx=6)
+
+        cols = ("code", "phrase", "meaning")
+        tree = ttk.Treeview(win, columns=cols, show="tree headings",
+                            style="Book.Treeview", selectmode="browse")
+        self.book_tree = tree
+        tree.heading("#0", text="Category")
+        tree.column("#0", width=170, stretch=False)
+        tree.heading("code", text="Code")
+        tree.column("code", width=60, stretch=False, anchor="center")
+        tree.heading("phrase", text="Phrase")
+        tree.column("phrase", width=290)
+        tree.heading("meaning", text="Meaning")
+        tree.column("meaning", width=280)
+        tree.pack(fill="both", expand=True, padx=10, pady=4)
+        tree.bind("<Double-Button-1>", lambda e: self._book_send("code"))
+
+        cost = tk.Label(win, text="", fg="#5c6a76", bg="#101418",
+                        font=("Consolas", 9), anchor="w")
+        cost.pack(fill="x", padx=12)
+        self.book_cost = cost
+        tree.bind("<<TreeviewSelect>>", lambda e: self._book_cost_update())
+
+        btns = tk.Frame(win, bg="#101418")
+        btns.pack(fill="x", padx=10, pady=8)
+        ttk.Button(btns, text="Send Code (short)",
+                   command=lambda: self._book_send("code")).pack(side="left")
+        ttk.Button(btns, text="Send Full Phrase",
+                   command=lambda: self._book_send("phrase"))\
+            .pack(side="left", padx=6)
+        ttk.Button(btns, text="To Message Box",
+                   command=lambda: self._book_send("entry")).pack(side="left")
+        ttk.Button(btns, text="Add to Quick Phrases",
+                   command=self._book_to_quick).pack(side="left", padx=6)
+        tk.Label(btns, text="Double-click sends the code",
+                 fg="#5c6a76", bg="#101418",
+                 font=("Segoe UI", 8)).pack(side="right")
+
+        self._book_fill()
+
+    def _book_fill(self):
+        tree = self.book_tree
+        tree.delete(*tree.get_children())
+        q = self.book_search.get().strip().upper()
+        for cat in self.book.categories:
+            hits = [e for e in cat["entries"]
+                    if not q or q in e["code"] or q in e["phrase"]
+                    or q in e["meaning"].upper()]
+            if not hits:
+                continue
+            node = tree.insert("", "end", text=cat["name"], open=bool(q))
+            for e in hits:
+                tree.insert(node, "end", iid=e["code"],
+                            values=(e["code"], e["phrase"], e["meaning"]))
+
+    def _book_selected(self):
+        sel = self.book_tree.selection()
+        if not sel:
+            return None
+        return self.book.by_code.get(sel[0])
+
+    def _book_cost_update(self):
+        entry = self._book_selected()
+        if not entry:
+            self.book_cost.config(text="")
+            return
+        try:
+            wpm = float(self.tx_wpm.get())
+        except ValueError:
+            wpm = 20.0
+
+        def airtime(text):
+            dit = 1.2 / wpm
+            total = 0.0
+            for word in text.split():
+                for ch in word:
+                    code = TEXT_TO_MORSE.get(ch)
+                    if not code:
+                        continue
+                    for s in code:
+                        total += (1 if s == "." else 3) * dit + dit
+                    total += 2 * dit
+                total += 4 * dit
+            return total
+
+        c, p = airtime(entry["code"]), airtime(entry["phrase"])
+        self.book_cost.config(
+            text=f"At {wpm:.0f} WPM   code {entry['code']}: {c:.1f}s "
+                 f"vs full phrase: {p:.1f}s   "
+                 f"({100 - 100 * c / p:.0f}% less airtime)")
+
+    def _book_send(self, mode):
+        entry = self._book_selected()
+        if not entry:
+            return
+        if mode == "entry":
+            self.tx_entry.delete("1.0", "end")
+            self.tx_entry.insert("1.0", entry["code"])
+            self.tx_entry.focus_set()
+            return
+        self.transmit(entry["code"] if mode == "code" else entry["phrase"])
+
+    def _book_to_quick(self):
+        entry = self._book_selected()
+        if not entry or entry["code"] in self.phrases:
+            return
+        self.phrases.append(entry["code"])
+        self.ph_list.insert("end", entry["code"])
+        self._save_config()
+
     def _match_rx_speed(self):
         """Set transmit speed to whatever the last sender was using."""
         wpm = self.decoder.wpm
@@ -847,7 +1181,7 @@ class MorseDashboard(tk.Tk):
                     elif now - self.dict_silence_start > 1.8:
                         self.after(0, self.stop_dictation)
                 self.decoder.update(False, now)
-                freq, snr, _ = self.detector.measure(block)
+                freq, snr, _, _, _ = self.detector.measure(block)
                 self._push_meters(freq, snr, False)
                 continue
 
@@ -856,13 +1190,14 @@ class MorseDashboard(tk.Tk):
                 # alive with a read-only measurement, but never let it reach
                 # the decoder or the noise tracker.
                 self.decoder.update(False, now)
-                freq, snr, _ = self.detector.measure(block)
+                freq, snr, _, _, _ = self.detector.measure(block)
                 self._push_meters(freq, snr, True)
                 continue
 
             tone, freq, snr = self.detector.process(block)
             if tone:
                 self.last_signal_t = now
+                self.word_snr.append(snr)
             elif (self.burst_active
                   and now - self.last_signal_t > BURST_IDLE_RESET):
                 # Burst is over.  Drop half-built characters and the raw
@@ -871,6 +1206,7 @@ class MorseDashboard(tk.Tk):
                 self.burst_marks = 0
                 self.popped = False
                 self.decoder.reset_partial()
+                self.word_snr = []
                 with self.lock:
                     self.recent_morse = ""
             self.decoder.update(tone, now)
@@ -909,6 +1245,8 @@ class MorseDashboard(tk.Tk):
         self._log_event("char", text, morse)
 
     def _on_word_gap(self):
+        avg_snr = (sum(self.word_snr) / len(self.word_snr)) if self.word_snr else 0.0
+        self.word_snr = []
         with self.lock:
             word = self.word_buffer
             self.word_buffer = ""
@@ -918,6 +1256,23 @@ class MorseDashboard(tk.Tk):
         if word:
             self._check_keyword_alerts(word)
             self._log_event("word", word, "")
+            self._check_phrasebook(word, avg_snr)
+
+    def _check_phrasebook(self, word, avg_snr):
+        """Expand a received short code, or a full phrase, into its meaning."""
+        self.rx_words.append(word)
+        if avg_snr < self.squelch_db + PHRASE_SNR_MARGIN_DB:
+            return
+        found = self.book.match(list(self.rx_words))
+        if not found:
+            return
+        entry, consumed = found
+        for _ in range(consumed):        # don't re-match the same words
+            if self.rx_words:
+                self.rx_words.pop()
+        with self.lock:
+            self.pending_text.append(("expand", entry))
+        self._log_event("phrase", entry["phrase"], entry["code"])
 
     # -------------------------------------------------------------- alerts --
     def _check_keyword_alerts(self, word):
@@ -1070,6 +1425,15 @@ class MorseDashboard(tk.Tk):
         self.btn_tx.config(state="disabled")
         self.status_lbl.config(text="TRANSMITTING", fg="#f0a35e")
         self._log_event("tx", text, "")
+
+        # If we are sending a codebook shorthand, spell out what it means so
+        # the sender can confirm the right one went out.
+        known = self.book.by_code.get(text.strip().upper())
+        if known:
+            self.expand_lbl.config(
+                text=f"TX {known['code']} = {known['phrase']}"
+                     + (f"  —  {known['meaning']}"
+                        if known["meaning"] else ""))
 
         # Header only.  The message body is revealed character by character
         # as each one actually goes out over the speaker.
@@ -1261,6 +1625,20 @@ class MorseDashboard(tk.Tk):
                 # whatever the user is doing, regardless of Always on Top.
                 self.status_lbl.config(text="SIGNAL", fg="#7CFC9A")
                 self._pop_to_front()
+            elif kind == "expand":
+                # Annotate, never substitute.  If the match was a false
+                # positive the operator still sees exactly what came in.
+                self.text.insert("end",
+                                 f"\n   = {payload['phrase']}", "expand")
+                if payload["meaning"]:
+                    self.text.insert("end",
+                                     f"\n     ({payload['meaning']})",
+                                     "meaning")
+                self.text.insert("end", "\n")
+                self.expand_lbl.config(
+                    text=f"{payload['code']} = {payload['phrase']}"
+                         + (f"  —  {payload['meaning']}"
+                            if payload["meaning"] else ""))
             elif kind == "alert":
                 self.text.insert("end", f"\n[{payload}]\n", "alert")
                 self.status_lbl.config(text="ALERT", fg="#ff5c5c")
@@ -1268,8 +1646,17 @@ class MorseDashboard(tk.Tk):
                 self.after(2500, lambda: self.status_lbl.config(
                     text="LISTENING" if self.running else "Stopped",
                     fg="#7CFC9A" if self.running else "#8b98a5"))
-            if kind in ("char", "space", "alert"):
+            if kind in ("char", "space", "alert", "expand"):
                 self.text.see("end")
+
+        if events:
+            # An unbounded Text widget is what turned a noisy session into a
+            # frozen window: every insert/scroll on a multi-thousand-line
+            # widget gets slower, and a stuck decoder floods this every 60ms.
+            # Trim from the top once it grows past a working scrollback.
+            line_count = int(self.text.index("end-1c").split(".")[0])
+            if line_count > MAX_TEXT_LINES:
+                self.text.delete("1.0", f"{line_count - MAX_TEXT_LINES}.0")
 
         # Bright when the gate is open, dim when it is only the loudest thing
         # in the band - that dim reading is how you tell "signal present but

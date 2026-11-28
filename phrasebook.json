@@ -1,0 +1,1055 @@
+{
+ "version": 1,
+ "categories": [
+  {
+   "name": "All Clear / Safe",
+   "entries": [
+    {
+     "phrase": "THE EAGLE HAS NESTED",
+     "meaning": "Objective secured, or someone is in a safe place",
+     "code": "EN"
+    },
+    {
+     "phrase": "THE BEAR IS IN THE CAVE",
+     "meaning": "Everything is secure or in place",
+     "code": "BC"
+    },
+    {
+     "phrase": "THE SUN IS RISING",
+     "meaning": "A new opportunity or phase is beginning",
+     "code": "SR"
+    },
+    {
+     "phrase": "THE CLOUDS HAVE PARTED",
+     "meaning": "Clarity achieved, or the situation is improving",
+     "code": "CP"
+    },
+    {
+     "phrase": "THE STARS ARE ALIGNED",
+     "meaning": "Everything in order, conditions favorable",
+     "code": "SA"
+    },
+    {
+     "phrase": "THE HORSE IS IN THE STABLE",
+     "meaning": "Task finished, everything is safe",
+     "code": "HS"
+    },
+    {
+     "phrase": "THE WIND IS AT OUR BACKS",
+     "meaning": "Conditions favorable, success likely",
+     "code": "WB"
+    }
+   ]
+  },
+  {
+   "name": "Trouble Ahead / Danger",
+   "entries": [
+    {
+     "phrase": "THE STORM IS BREWING",
+     "meaning": "Trouble or conflict is imminent",
+     "code": "SB"
+    },
+    {
+     "phrase": "THE WOLF IS AT THE DOOR",
+     "meaning": "Something dangerous is about to happen",
+     "code": "WD"
+    },
+    {
+     "phrase": "THE SWORD IS DRAWN",
+     "meaning": "Conflict is about to start or has begun",
+     "code": "SD"
+    },
+    {
+     "phrase": "THE RIVER IS RISING",
+     "meaning": "Tension is building, situation escalating",
+     "code": "RR"
+    },
+    {
+     "phrase": "THE ICE IS CRACKING",
+     "meaning": "The situation is becoming dangerous or unstable",
+     "code": "IC"
+    },
+    {
+     "phrase": "THE DRAGON IS AWAKE",
+     "meaning": "A threat or challenge has emerged",
+     "code": "DA"
+    },
+    {
+     "phrase": "THE FOX IS IN THE HENHOUSE",
+     "meaning": "An adversary has infiltrated a secure area",
+     "code": "FH"
+    },
+    {
+     "phrase": "THE CAT IS ON THE ROOF",
+     "meaning": "An unexpected or unpredictable situation",
+     "code": "CR"
+    },
+    {
+     "phrase": "THE DAM HAS BURST",
+     "meaning": "A flood of consequences is now unavoidable",
+     "code": "DB"
+    }
+   ]
+  },
+  {
+   "name": "Mission Accomplished",
+   "entries": [
+    {
+     "phrase": "THE EAGLE HAS LANDED",
+     "meaning": "The mission has been accomplished",
+     "code": "EL"
+    },
+    {
+     "phrase": "THE SHIP HAS SAILED",
+     "meaning": "Too late to act, or the task is complete",
+     "code": "SS"
+    },
+    {
+     "phrase": "THE APPLE HAS FALLEN",
+     "meaning": "The expected outcome has happened",
+     "code": "AF"
+    },
+    {
+     "phrase": "THE HAWK HAS LANDED",
+     "meaning": "The task has been completed successfully",
+     "code": "HL"
+    },
+    {
+     "phrase": "THE HORSE HAS LEFT THE BARN",
+     "meaning": "Complete, or cannot be undone",
+     "code": "HLB"
+    },
+    {
+     "phrase": "THE HARVEST IS IN",
+     "meaning": "The goal achieved, rewards gathered",
+     "code": "HA"
+    },
+    {
+     "phrase": "THE TORCH IS LIT",
+     "meaning": "The operation has started or been confirmed",
+     "code": "TL"
+    },
+    {
+     "phrase": "THE KITE IS FLYING HIGH",
+     "meaning": "The plan is succeeding",
+     "code": "KF"
+    },
+    {
+     "phrase": "THE BRIDGE IS CROSSED",
+     "meaning": "A point of no return has been reached",
+     "code": "BC2"
+    }
+   ]
+  },
+  {
+   "name": "In Progress",
+   "entries": [
+    {
+     "phrase": "THE FALCON IS AIRBORNE",
+     "meaning": "The plan or mission has been initiated",
+     "code": "FA"
+    },
+    {
+     "phrase": "THE HAWK HAS CIRCLED",
+     "meaning": "The target is in sight, everything ready",
+     "code": "HC"
+    },
+    {
+     "phrase": "THE CLOCK HAS STRUCK TWELVE",
+     "meaning": "The critical moment has arrived",
+     "code": "CS"
+    },
+    {
+     "phrase": "THE ANCHOR IS WEIGHED",
+     "meaning": "The operation is underway",
+     "code": "AW"
+    },
+    {
+     "phrase": "THE GATE IS OPEN",
+     "meaning": "An opportunity is available, plan in motion",
+     "code": "GO"
+    },
+    {
+     "phrase": "THE CHESSBOARD IS SET",
+     "meaning": "Preparations complete, plan unfolding",
+     "code": "CS2"
+    }
+   ]
+  },
+  {
+   "name": "Covert Action",
+   "entries": [
+    {
+     "phrase": "THE OWL HOOTS AT MIDNIGHT",
+     "meaning": "A covert operation will take place",
+     "code": "OH"
+    },
+    {
+     "phrase": "THE CURTAINS ARE DRAWN",
+     "meaning": "The event is private or hidden from view",
+     "code": "CD"
+    },
+    {
+     "phrase": "THE KEY IS UNDER THE MAT",
+     "meaning": "Hidden access is available",
+     "code": "KU"
+    },
+    {
+     "phrase": "THE LIGHTHOUSE IS DARK",
+     "meaning": "Communication is down",
+     "code": "LD"
+    },
+    {
+     "phrase": "THE RABBIT IS IN THE HOLE",
+     "meaning": "The subject has arrived at a secret location",
+     "code": "RH"
+    },
+    {
+     "phrase": "THE LANTERN IS OUT",
+     "meaning": "Guidance lost, or the mission has failed",
+     "code": "LO"
+    }
+   ]
+  },
+  {
+   "name": "Time-Sensitive / Urgent",
+   "entries": [
+    {
+     "phrase": "THE ICE IS MELTING",
+     "meaning": "Time is running out, becoming urgent",
+     "code": "IM"
+    },
+    {
+     "phrase": "THE TIDE HAS TURNED",
+     "meaning": "A significant change has occurred",
+     "code": "TTI"
+    },
+    {
+     "phrase": "THE FIRE IS LIT",
+     "meaning": "A situation or plan has been triggered",
+     "code": "FL"
+    },
+    {
+     "phrase": "THE SUN HAS SET",
+     "meaning": "Time for action has passed",
+     "code": "SS2"
+    }
+   ]
+  },
+  {
+   "name": "Uncertainty / Instability",
+   "entries": [
+    {
+     "phrase": "THE CANDLE IS FLICKERING",
+     "meaning": "The situation is unstable or uncertain",
+     "code": "CF"
+    },
+    {
+     "phrase": "THE TREE HAS FALLEN",
+     "meaning": "Something important has ended or collapsed",
+     "code": "TF"
+    },
+    {
+     "phrase": "THE FOX HAS ESCAPED",
+     "meaning": "The subject has evaded capture or control",
+     "code": "FE"
+    },
+    {
+     "phrase": "THE BRIDGE IS BURNED",
+     "meaning": "No going back, relations irreversibly damaged",
+     "code": "BB"
+    },
+    {
+     "phrase": "THE CAT IS OUT OF THE BAG",
+     "meaning": "A secret has been revealed",
+     "code": "CO"
+    }
+   ]
+  },
+  {
+   "name": "Need Assistance / Backup",
+   "entries": [
+    {
+     "phrase": "THE WELL HAS RUN DRY",
+     "meaning": "Resources depleted, assistance needed",
+     "code": "WR"
+    },
+    {
+     "phrase": "THE CAR HAS A FLAT TIRE",
+     "meaning": "Progress halted, require help to proceed",
+     "code": "CFT"
+    },
+    {
+     "phrase": "THE LADDER IS MISSING A RUNG",
+     "meaning": "Obstacles that cannot be overcome alone",
+     "code": "LM"
+    },
+    {
+     "phrase": "THE BIRD HAS A BROKEN WING",
+     "meaning": "Compromised or incapacitated",
+     "code": "BBW"
+    },
+    {
+     "phrase": "THE COMPASS IS SPINNING",
+     "meaning": "Direction lost, need guidance or support",
+     "code": "CS3"
+    }
+   ]
+  },
+  {
+   "name": "Surveillance Ongoing",
+   "entries": [
+    {
+     "phrase": "THE OWL IS IN THE TOWER",
+     "meaning": "Surveillance is underway",
+     "code": "OT"
+    },
+    {
+     "phrase": "THE CURTAINS ARE OPEN",
+     "meaning": "Observations are being made",
+     "code": "CO2"
+    },
+    {
+     "phrase": "THE WATCHTOWER IS MANNED",
+     "meaning": "Eyes are on the target",
+     "code": "WM"
+    },
+    {
+     "phrase": "THE LENS IS FOCUSED",
+     "meaning": "Close observation is occurring",
+     "code": "LF"
+    },
+    {
+     "phrase": "THE MIRROR REFLECTS AT DAWN",
+     "meaning": "Surveillance at a specific time",
+     "code": "MR"
+    }
+   ]
+  },
+  {
+   "name": "Compromised / Exposed",
+   "entries": [
+    {
+     "phrase": "THE SHIP HAS BEEN BOARDED",
+     "meaning": "Security has been breached",
+     "code": "SB2"
+    },
+    {
+     "phrase": "THE GLASS IS SHATTERED",
+     "meaning": "Cover or operation is broken",
+     "code": "GS"
+    },
+    {
+     "phrase": "THE FOX IS CAUGHT IN THE TRAP",
+     "meaning": "Captured or exposed",
+     "code": "FC"
+    },
+    {
+     "phrase": "THE INK IS SMUDGED",
+     "meaning": "Information tampered with or exposed",
+     "code": "IS"
+    },
+    {
+     "phrase": "THE SHADOW HAS A SHADOW",
+     "meaning": "Being followed or monitored",
+     "code": "SS3"
+    }
+   ]
+  },
+  {
+   "name": "Rendezvous / Meeting",
+   "entries": [
+    {
+     "phrase": "LETS HAVE TEA AT THE USUAL PLACE",
+     "meaning": "Meet at the prearranged location",
+     "code": "TU"
+    },
+    {
+     "phrase": "THE PLAY STARTS AT SEVEN",
+     "meaning": "Meeting at a specific time and place",
+     "code": "PS"
+    },
+    {
+     "phrase": "SEE YOU WHEN THE MOON IS HIGH",
+     "meaning": "Meet at midnight",
+     "code": "MH"
+    },
+    {
+     "phrase": "THE MARKET OPENS AT DAWN",
+     "meaning": "Early morning rendezvous",
+     "code": "MO"
+    },
+    {
+     "phrase": "WE WILL FEED THE PIGEONS TOMORROW",
+     "meaning": "Meeting scheduled for the next day",
+     "code": "FP"
+    }
+   ]
+  },
+  {
+   "name": "Calm / No Suspicion",
+   "entries": [
+    {
+     "phrase": "THE MEADOW IS QUIET",
+     "meaning": "Area is safe, no activity",
+     "code": "MQ"
+    },
+    {
+     "phrase": "THE BAKERY IS OPEN",
+     "meaning": "Everything normal, proceed as planned",
+     "code": "BO"
+    },
+    {
+     "phrase": "THE SUN SHINES BRIGHTLY",
+     "meaning": "No obstacles, clear path ahead",
+     "code": "SSB"
+    },
+    {
+     "phrase": "THE CLOCK TICKS SOFTLY",
+     "meaning": "Time is on our side, no rush",
+     "code": "CT"
+    },
+    {
+     "phrase": "THE LEAVES ARE STILL",
+     "meaning": "No signs of disturbance or danger",
+     "code": "LS"
+    }
+   ]
+  },
+  {
+   "name": "Intelligence Obtained",
+   "entries": [
+    {
+     "phrase": "THE EAGLE HAS A MESSAGE",
+     "meaning": "Critical information has been received",
+     "code": "EM"
+    },
+    {
+     "phrase": "THE VAULT IS UNLOCKED",
+     "meaning": "Gained access to secured data",
+     "code": "VU"
+    },
+    {
+     "phrase": "THE QUILL HAS WRITTEN",
+     "meaning": "Intelligence has been documented",
+     "code": "QW"
+    },
+    {
+     "phrase": "THE MESSENGER ARRIVED SAFELY",
+     "meaning": "Information delivered without interception",
+     "code": "MA"
+    },
+    {
+     "phrase": "THE HARVEST IS PLENTIFUL",
+     "meaning": "Abundant intelligence gathered",
+     "code": "HP"
+    }
+   ]
+  },
+  {
+   "name": "Package Status Inquiry",
+   "entries": [
+    {
+     "phrase": "HAS THE KEY BEEN PLACED UNDER THE MAT",
+     "meaning": "Is the package secured or ready",
+     "code": "KP"
+    },
+    {
+     "phrase": "IS THE NEST COMPLETE",
+     "meaning": "Has the package been received or secured",
+     "code": "NC"
+    },
+    {
+     "phrase": "HAS THE SHIPMENT REACHED THE PORT",
+     "meaning": "Has the item arrived and is it ready",
+     "code": "SRP"
+    },
+    {
+     "phrase": "IS THE RAVEN AT REST",
+     "meaning": "Is the package safely in place or delivered",
+     "code": "RR2"
+    },
+    {
+     "phrase": "HAS THE GATE BEEN CLOSED",
+     "meaning": "Is everything secure and ready",
+     "code": "GC"
+    },
+    {
+     "phrase": "IS THE LANTERN LIT",
+     "meaning": "Has the package been received or secured",
+     "code": "LL"
+    },
+    {
+     "phrase": "IS THE TREASURE CHEST LOCKED",
+     "meaning": "Has the item been secured for pickup",
+     "code": "TC"
+    },
+    {
+     "phrase": "IS THE EGG IN THE NEST",
+     "meaning": "Is the package safely in possession",
+     "code": "EN2"
+    },
+    {
+     "phrase": "HAS THE CARGO BEEN STORED IN THE HOLD",
+     "meaning": "Has the item been placed securely",
+     "code": "CSH"
+    },
+    {
+     "phrase": "HAS THE EAGLE LANDED",
+     "meaning": "Has the package arrived safely",
+     "code": "EL2"
+    },
+    {
+     "phrase": "IS THE NEST OCCUPIED",
+     "meaning": "Has the expected item been received",
+     "code": "NO"
+    },
+    {
+     "phrase": "HAS THE ANCHOR DROPPED",
+     "meaning": "Has the package reached its destination",
+     "code": "AD"
+    },
+    {
+     "phrase": "IS THE VAULT SEALED",
+     "meaning": "Is the package in possession and secure",
+     "code": "VS"
+    },
+    {
+     "phrase": "HAS THE LANTERN BEEN LIT",
+     "meaning": "Has the expected item or message arrived",
+     "code": "LL2"
+    },
+    {
+     "phrase": "IS THE CARGO INTACT",
+     "meaning": "Is the package undamaged and complete",
+     "code": "CI"
+    },
+    {
+     "phrase": "IS THE GARDEN IN BLOOM",
+     "meaning": "Is everything in good order with the package",
+     "code": "GB"
+    },
+    {
+     "phrase": "IS THE TREASURE UNSPOILED",
+     "meaning": "Is the package in proper condition",
+     "code": "TU2"
+    },
+    {
+     "phrase": "IS THE KEY FITTING THE LOCK",
+     "meaning": "Is everything with the package as expected",
+     "code": "KFL"
+    },
+    {
+     "phrase": "IS THE CLOCK TICKING SMOOTHLY",
+     "meaning": "Is the delivery in proper working order",
+     "code": "CTS"
+    },
+    {
+     "phrase": "HAS THE FALCON RETURNED",
+     "meaning": "Has the package arrived at its location",
+     "code": "FR"
+    },
+    {
+     "phrase": "IS THE SHIP IN HARBOR",
+     "meaning": "Has the package reached the recipient safely",
+     "code": "SH"
+    },
+    {
+     "phrase": "HAS THE CANDLE BEEN PLACED IN THE WINDOW",
+     "meaning": "Has the package been received",
+     "code": "CPW"
+    },
+    {
+     "phrase": "IS THE BRIDGE CROSSED",
+     "meaning": "Is the delivery complete and secure",
+     "code": "BC3"
+    }
+   ]
+  },
+  {
+   "name": "Package Secured",
+   "entries": [
+    {
+     "phrase": "THE RAVEN HAS LANDED",
+     "meaning": "Package arrived and is secure, come for it",
+     "code": "RL"
+    },
+    {
+     "phrase": "THE NEST IS FULL",
+     "meaning": "Package secured and ready to collect",
+     "code": "NF"
+    },
+    {
+     "phrase": "THE KEY IS IN HAND",
+     "meaning": "Item secured, you can come and get it",
+     "code": "KH"
+    },
+    {
+     "phrase": "THE SHIP HAS DOCKED",
+     "meaning": "Package arrived, retrieval can take place",
+     "code": "SD2"
+    },
+    {
+     "phrase": "THE EGG HAS HATCHED",
+     "meaning": "Package received, time to retrieve it",
+     "code": "EH"
+    },
+    {
+     "phrase": "THE TREASURE IS IN THE VAULT",
+     "meaning": "Item secure and available for collection",
+     "code": "TV"
+    },
+    {
+     "phrase": "THE PARCEL IS IN THE SAFE",
+     "meaning": "Package secured, you can now retrieve it",
+     "code": "PS2"
+    },
+    {
+     "phrase": "THE GATE HAS BEEN LOCKED",
+     "meaning": "Item placed securely, come on down",
+     "code": "GL"
+    },
+    {
+     "phrase": "THE CARGO IS IN THE WAREHOUSE",
+     "meaning": "Package secured and waiting for retrieval",
+     "code": "CW"
+    },
+    {
+     "phrase": "THE LANTERN IS SHINING BRIGHT",
+     "meaning": "Item safely secured, ready to collect",
+     "code": "LSB"
+    },
+    {
+     "phrase": "THE PACKAGE IS SECURED",
+     "meaning": "Package is secure",
+     "code": "PS3"
+    }
+   ]
+  },
+  {
+   "name": "General Signals",
+   "entries": [
+    {
+     "phrase": "THE FOX IS ON THE PROWL",
+     "meaning": "",
+     "code": "FP2"
+    },
+    {
+     "phrase": "THE ROOSTER HAS CROWED",
+     "meaning": "",
+     "code": "RC"
+    },
+    {
+     "phrase": "THE ROOSTER IS IN THE BARN",
+     "meaning": "",
+     "code": "RB"
+    },
+    {
+     "phrase": "THE NEST IS EMPTY",
+     "meaning": "",
+     "code": "NE"
+    },
+    {
+     "phrase": "THE BEAR IS AWAKE",
+     "meaning": "",
+     "code": "BA"
+    },
+    {
+     "phrase": "THE FISH IS IN THE NET",
+     "meaning": "",
+     "code": "FN"
+    },
+    {
+     "phrase": "THE HAWK IS CIRCLING",
+     "meaning": "",
+     "code": "HC2"
+    },
+    {
+     "phrase": "THE CROW FLIES AT DAWN",
+     "meaning": "",
+     "code": "CFD"
+    },
+    {
+     "phrase": "THE LION ROARS AT DUSK",
+     "meaning": "",
+     "code": "LR"
+    },
+    {
+     "phrase": "THE SNAKE IS IN THE GRASS",
+     "meaning": "",
+     "code": "SG"
+    },
+    {
+     "phrase": "THE DRAGON IS ASLEEP",
+     "meaning": "",
+     "code": "DA2"
+    },
+    {
+     "phrase": "THE FALCON HAS FLOWN",
+     "meaning": "",
+     "code": "FF"
+    },
+    {
+     "phrase": "THE EAGLE HAS FLOWN THE COOP",
+     "meaning": "",
+     "code": "EF"
+    },
+    {
+     "phrase": "THE OWL SEES ALL",
+     "meaning": "",
+     "code": "OS"
+    },
+    {
+     "phrase": "THE SHIP IS IN HARBOR",
+     "meaning": "",
+     "code": "SH2"
+    },
+    {
+     "phrase": "THE FALCON IS PERCHED",
+     "meaning": "",
+     "code": "FP3"
+    },
+    {
+     "phrase": "THE WOLF HAS HOWLED",
+     "meaning": "",
+     "code": "WH"
+    },
+    {
+     "phrase": "THE LION SLEEPS TONIGHT",
+     "meaning": "",
+     "code": "LST"
+    },
+    {
+     "phrase": "THE RABBIT IS IN THE MEADOW",
+     "meaning": "",
+     "code": "RM"
+    },
+    {
+     "phrase": "THE SNAKE HAS SHED ITS SKIN",
+     "meaning": "",
+     "code": "SSS"
+    },
+    {
+     "phrase": "THE BEAR HAS CROSSED THE RIVER",
+     "meaning": "",
+     "code": "BCR"
+    },
+    {
+     "phrase": "THE CAT HAS NINE LIVES",
+     "meaning": "",
+     "code": "CN"
+    },
+    {
+     "phrase": "THE DOG IS IN THE YARD",
+     "meaning": "",
+     "code": "DY"
+    },
+    {
+     "phrase": "THE TURTLE IS ON THE MOVE",
+     "meaning": "",
+     "code": "TM"
+    },
+    {
+     "phrase": "THE FISH IS IN THE WATER",
+     "meaning": "",
+     "code": "FW"
+    },
+    {
+     "phrase": "THE COW IS IN THE PASTURE",
+     "meaning": "",
+     "code": "CP2"
+    },
+    {
+     "phrase": "THE GOAT IS IN THE PEN",
+     "meaning": "",
+     "code": "GP"
+    },
+    {
+     "phrase": "THE BUTTERFLY HAS EMERGED",
+     "meaning": "",
+     "code": "BE"
+    },
+    {
+     "phrase": "THE MOON IS FULL",
+     "meaning": "",
+     "code": "MF"
+    },
+    {
+     "phrase": "THE SUN IS SHINING",
+     "meaning": "",
+     "code": "SS4"
+    },
+    {
+     "phrase": "THE BRIDGE IS SECURE",
+     "meaning": "",
+     "code": "BS"
+    },
+    {
+     "phrase": "THE PHOENIX HAS RISEN",
+     "meaning": "",
+     "code": "PR"
+    },
+    {
+     "phrase": "THE CLOCK STRIKES TWELVE",
+     "meaning": "",
+     "code": "CST"
+    },
+    {
+     "phrase": "THE HARVEST IS READY",
+     "meaning": "",
+     "code": "HR"
+    },
+    {
+     "phrase": "THE STORM HAS PASSED",
+     "meaning": "",
+     "code": "SP"
+    },
+    {
+     "phrase": "THE TIDE IS HIGH",
+     "meaning": "",
+     "code": "TH"
+    },
+    {
+     "phrase": "THE ANCHOR IS DROPPED",
+     "meaning": "",
+     "code": "AD2"
+    },
+    {
+     "phrase": "THE LANTERN IS LIT",
+     "meaning": "",
+     "code": "LL3"
+    },
+    {
+     "phrase": "THE CROW HAS LANDED",
+     "meaning": "",
+     "code": "CL"
+    },
+    {
+     "phrase": "THE WOLF PACK MOVES",
+     "meaning": "",
+     "code": "WP"
+    },
+    {
+     "phrase": "THE ICE IS BROKEN",
+     "meaning": "",
+     "code": "IB"
+    },
+    {
+     "phrase": "THE EAGLE IS IN THE NEST",
+     "meaning": "",
+     "code": "EN3"
+    },
+    {
+     "phrase": "THE DOVE HAS FLOWN",
+     "meaning": "",
+     "code": "DF"
+    },
+    {
+     "phrase": "THE WIND IS CHANGING",
+     "meaning": "",
+     "code": "WC"
+    },
+    {
+     "phrase": "THE ROSE HAS BLOOMED",
+     "meaning": "",
+     "code": "RB2"
+    },
+    {
+     "phrase": "THE FIRE IS OUT",
+     "meaning": "",
+     "code": "FO"
+    },
+    {
+     "phrase": "THE RAIN HAS STOPPED",
+     "meaning": "",
+     "code": "RS"
+    },
+    {
+     "phrase": "THE HARVEST MOON RISES",
+     "meaning": "",
+     "code": "HM"
+    },
+    {
+     "phrase": "THE RIVER IS CALM",
+     "meaning": "",
+     "code": "RC2"
+    },
+    {
+     "phrase": "THE SKY IS CLEAR",
+     "meaning": "",
+     "code": "SC"
+    },
+    {
+     "phrase": "THE MOUNTAIN STANDS TALL",
+     "meaning": "",
+     "code": "MS"
+    },
+    {
+     "phrase": "THE FOREST WHISPERS",
+     "meaning": "",
+     "code": "FW2"
+    },
+    {
+     "phrase": "THE HORSE IS SADDLED",
+     "meaning": "",
+     "code": "HS2"
+    },
+    {
+     "phrase": "THE CLOCK IS TICKING",
+     "meaning": "",
+     "code": "CT2"
+    },
+    {
+     "phrase": "THE GARDEN IS BLOOMING",
+     "meaning": "",
+     "code": "GB2"
+    },
+    {
+     "phrase": "THE LANTERN IS DIM",
+     "meaning": "",
+     "code": "LD2"
+    },
+    {
+     "phrase": "THE WOLF IS IN THE DEN",
+     "meaning": "",
+     "code": "WD2"
+    },
+    {
+     "phrase": "THE HAWK HAS EYES",
+     "meaning": "",
+     "code": "HE"
+    },
+    {
+     "phrase": "THE DRAGON BREATHES FIRE",
+     "meaning": "",
+     "code": "DBF"
+    },
+    {
+     "phrase": "THE PHOENIX TAKES FLIGHT",
+     "meaning": "",
+     "code": "PT"
+    },
+    {
+     "phrase": "THE ICEBERG IS MELTING",
+     "meaning": "",
+     "code": "IM2"
+    },
+    {
+     "phrase": "THE SAIL IS HOISTED",
+     "meaning": "",
+     "code": "SH3"
+    },
+    {
+     "phrase": "THE ANCHOR IS RAISED",
+     "meaning": "",
+     "code": "AR"
+    },
+    {
+     "phrase": "THE SAND IS SHIFTING",
+     "meaning": "",
+     "code": "SS5"
+    },
+    {
+     "phrase": "THE COMET HAS PASSED",
+     "meaning": "",
+     "code": "CP3"
+    },
+    {
+     "phrase": "THE SUN SETS IN THE WEST",
+     "meaning": "",
+     "code": "SSW"
+    },
+    {
+     "phrase": "THE DAWN BREAKS",
+     "meaning": "",
+     "code": "DB2"
+    },
+    {
+     "phrase": "THE SHIP IS AT ANCHOR",
+     "meaning": "",
+     "code": "SA2"
+    },
+    {
+     "phrase": "THE EAGLE SCOUTS THE HORIZON",
+     "meaning": "",
+     "code": "ES"
+    },
+    {
+     "phrase": "THE HAWK HUNTS AT NOON",
+     "meaning": "",
+     "code": "HH"
+    },
+    {
+     "phrase": "THE STAG IS IN THE GLADE",
+     "meaning": "",
+     "code": "SG2"
+    },
+    {
+     "phrase": "THE CASTLE GATES ARE OPEN",
+     "meaning": "",
+     "code": "CG"
+    },
+    {
+     "phrase": "THE RIVER FLOWS STRONG",
+     "meaning": "",
+     "code": "RF"
+    },
+    {
+     "phrase": "THE LEAVES ARE FALLING",
+     "meaning": "",
+     "code": "LF2"
+    },
+    {
+     "phrase": "THE VINE IS FRUITFUL",
+     "meaning": "",
+     "code": "VF"
+    },
+    {
+     "phrase": "THE TIDE TURNS AT MIDNIGHT",
+     "meaning": "",
+     "code": "TTM"
+    },
+    {
+     "phrase": "THE LANTERN GUIDES THE WAY",
+     "meaning": "",
+     "code": "LG"
+    },
+    {
+     "phrase": "THE OWLS EYES GLOW",
+     "meaning": "",
+     "code": "OE"
+    },
+    {
+     "phrase": "THE WOLFS HOWL ECHOES",
+     "meaning": "",
+     "code": "WHE"
+    },
+    {
+     "phrase": "THE COMETS TAIL IS VISIBLE",
+     "meaning": "",
+     "code": "CTV"
+    },
+    {
+     "phrase": "THE FORTRESS STANDS FIRM",
+     "meaning": "",
+     "code": "FS"
+    },
+    {
+     "phrase": "THE CANDLE BURNS BRIGHT",
+     "meaning": "",
+     "code": "CB"
+    },
+    {
+     "phrase": "THE BRIDGE SWAYS",
+     "meaning": "",
+     "code": "BS2"
+    },
+    {
+     "phrase": "THE TOWER IS SILENT",
+     "meaning": "",
+     "code": "TS"
+    }
+   ]
+  }
+ ]
+}
