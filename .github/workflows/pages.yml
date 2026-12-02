@@ -2,7 +2,7 @@ name: Deploy Pages
 
 on:
   push:
-    branches: [phrasebook-and-decoder-fixes]
+    branches: [main]
     paths: ["docs/**"]
   workflow_dispatch:
 
