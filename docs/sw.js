@@ -1,4 +1,4 @@
-const CACHE = "morse-dashboard-v1";
+const CACHE = "morse-dashboard-v2";
 const SHELL = ["./", "./index.html", "./manifest.json", "./phrasebook.json"];
 
 self.addEventListener("install", (event) => {
