@@ -216,6 +216,7 @@ class ToneGate {
     this.lastSnrDb = 0;
     this.lastPeakFreq = 0;
     this.refDb = -300;
+    this.lastT = null;
   }
 
   measure(dbData, timeData) {
@@ -253,9 +254,12 @@ class ToneGate {
     return { peakFreq, snrDb, rms, purity, levelDb: peakDb };
   }
 
-  process(dbData, timeData) {
+  process(dbData, timeData, now) {
     const { peakFreq, snrDb, rms, purity, levelDb } = this.measure(dbData, timeData);
-    if (!this.toneOn) this.refDb = Math.max(this.refDb - REF_DECAY_DB_PER_MS * POLL_MS, -300);
+    // Elapsed audio time, not poll count: browsers delay timers under load.
+    const dtMs = this.lastT === null ? POLL_MS : (now - this.lastT) * 1000;
+    this.lastT = now;
+    if (!this.toneOn) this.refDb = Math.max(this.refDb - REF_DECAY_DB_PER_MS * dtMs, -300);
     const near = levelDb >= this.refDb - RELEASE_DB;
     this.lastSnrDb = snrDb;
     this.lastPeakFreq = peakFreq;
@@ -670,7 +674,7 @@ function pollTick() {
   analyser.getFloatFrequencyData(dbData);
   analyser.getFloatTimeDomainData(timeData);
   const now = audioCtx.currentTime;
-  const { toneOn, freq, snrDb } = gate.process(dbData, timeData);
+  const { toneOn, freq, snrDb } = gate.process(dbData, timeData, now);
 
   if (toneOn) { lastSignalT = now; wordSnrSamples.push(snrDb); burstActive = true; }
   else if (burstActive && now - lastSignalT > BURST_IDLE_RESET) {

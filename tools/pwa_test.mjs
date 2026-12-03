@@ -43,9 +43,9 @@ let src = fs.readFileSync(HTML, "utf8");
 const cut = src.indexOf("const book = new PhraseBook()");
 src = src.slice(src.indexOf("<script>") + 8, cut);
 for (const [k, v] of sets) {
-  const re = new RegExp(`const ${k} = [^;]+;`);
+  const re = new RegExp(`^(const [^;\\n]*?\\b|const )${k} = [^,;\\n]+`, "m");
   if (!re.test(src)) throw new Error("no constant " + k);
-  src = src.replace(re, `const ${k} = ${v};`);
+  src = src.replace(re, `$1${k} = ${v}`);
 }
 const app = new Function(src + `
   return { ToneGate, MorseDecoder, TEXT_TO_MORSE, POLL_MS,
@@ -76,25 +76,32 @@ function fft(re, im) {
   }
 }
 
-function decode(sig, sr, seed) {
+// What getFloatFrequencyData/getFloatTimeDomainData would return at sample `end`.
+function analyserOf(sig) {
   const N = app.FFT, win = Float64Array.from({ length: N }, (_, i) =>
     0.42 - 0.5 * Math.cos(2 * Math.PI * i / N) + 0.08 * Math.cos(4 * Math.PI * i / N));
-  const r = rngOf(seed + 99), words = []; let cur = "";
-  const gate = new app.ToneGate(sr, N, 16.0);
-  const dec = new app.MorseDecoder((m, t, ok) => { if (ok) cur += t; },
-    () => { if (cur) words.push(cur); cur = ""; });
   const db = new Float32Array(N / 2), td = new Float32Array(N);
   const re = new Float64Array(N), im = new Float64Array(N);
-  for (let k = 1; ; k++) {          // timer fires 0-4 ms late
-    let end = Math.floor((k * app.POLL_MS + 4 * r.u()) * sr / 1000);
-    end -= end % 128;               // audio clock advances in 128-frame steps
-    if (end > sig.length) break;
+  return (end) => {
     for (let i = 0; i < N; i++) {
       td[i] = end - N + i >= 0 ? sig[end - N + i] : 0; re[i] = td[i] * win[i]; im[i] = 0;
     }
     fft(re, im);
     for (let i = 0; i < N / 2; i++) db[i] = 20 * Math.log10(Math.hypot(re[i], im[i]) / N + 1e-12);
-    const { toneOn } = gate.process(db, td);
+    return [db, td];
+  };
+}
+
+function decode(sig, sr, seed) {
+  const r = rngOf(seed + 99), words = [], frame = analyserOf(sig); let cur = "";
+  const gate = new app.ToneGate(sr, app.FFT, 16.0);
+  const dec = new app.MorseDecoder((m, t, ok) => { if (ok) cur += t; },
+    () => { if (cur) words.push(cur); cur = ""; });
+  for (let k = 1; ; k++) {          // timer fires 0-4 ms late
+    let end = Math.floor((k * app.POLL_MS + 4 * r.u()) * sr / 1000);
+    end -= end % 128;               // audio clock advances in 128-frame steps
+    if (end > sig.length) break;
+    const { toneOn } = gate.process(...frame(end), end / sr);
     dec.update(toneOn, end / sr);
   }
   if (cur) words.push(cur);
@@ -150,13 +157,18 @@ const CH = {
   ROOM: (t, w, r) => noisy(cw(t, w, 0.41), 0.002, r),
   ECHO: (t, w, r) => noisy(echo(cw(t, w, Infinity), r), 0.002, r),
 };
+// Exits 1 below these, set under the measured scores.  Recovery is only judged
+// on a full run; a few codes are too small a sample.
+const FLOOR = { CLEAN: [0.97, 0.97, 0.97], ROOM: [0.97, 0.97, 0.97], ECHO: [0.8, 0.7, 0.6] };
+const failed = [];
 for (const [label, make] of Object.entries(CH)) {
-  const res = SPEEDS.map(w => {
+  const res = SPEEDS.map((w, si) => {
     const r = rngOf(SEED), bad = [];
     let ok = 0;
     codes.forEach((c, i) => { const g = decode(make(c, w, r), SR, SEED + i);
-      if (g.at(-1) === c) ok++; else bad.push(c + ">" + g.join("_")); });
+      if (g.length === 1 && g[0] === c) ok++; else bad.push(c + ">" + g.join("_")); });
     if (args.includes("-v")) console.log("   ", label, w, bad.slice(0, 12).join("  "));
+    if (EVERY === 1 && ok < FLOOR[label][si] * codes.length) failed.push(`${label}@${w}`);
     return `${w}wpm ${ok}/${codes.length}`;
   });
   console.log(label.padEnd(6), res.join("  "));
@@ -179,3 +191,18 @@ const voice = Float64Array.from({ length: 60 * SR }, (_, i) => {
 });
 const vw = [1, 0.1].map(g => decode(noisy(voice.map(v => v * g), 0.003, r), SR, SEED).join(" ")).join(" ").trim();
 console.log("VOICE ", `${vw.replace(/ /g, "").length} false characters in 120 s`, vw.slice(0, 60));
+if (fp) failed.push("NOISE");
+if (vw) failed.push("VOICE");
+// A quieter mark after a delayed poll must be picked up at once.
+const stall = Float64Array.from({ length: 2 * SR }, (_, i) => {
+  const t = i / SR;
+  return (t < 0.5 ? 0.3 : t < 1.1 ? 0 : 0.03) * Math.sin(2 * Math.PI * FREQ * t) + 0.0005 * r.n();
+});
+const sf = analyserOf(stall), sg = new app.ToneGate(SR, app.FFT, 16.0);
+let onAt = null;
+for (let t = 0.01; t < 2; t = t > 0.6 && t < 1.05 ? 1.1 : t + 0.01)
+  if (sg.process(...sf(Math.floor(t * SR)), t).toneOn && t > 1.1 && onAt === null) onAt = t;
+const lag = onAt === null ? Infinity : Math.round((onAt - 1.1) * 1000);
+console.log("STALL ", `quieter mark detected after ${lag} ms`);
+if (lag > 80) failed.push("STALL");
+if (failed.length) { console.error("FAILED: " + failed.join(", ")); process.exit(1); }

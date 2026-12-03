@@ -91,7 +91,9 @@ def echo(sig, energy=1.0, rt60=0.2, nsd=0.002):
     h = echo_rng.normal(0, 1, n) * np.exp(-6.9 * np.arange(n) / n)
     h *= np.sqrt(energy / np.sum(h ** 2))
     h[0] += 1.0
-    out = np.convolve(sig, h)[:len(sig)]
+    size = 1 << (len(sig) + n - 1).bit_length()
+    out = np.fft.irfft(np.fft.rfft(sig, size) * np.fft.rfft(h, size),
+                       size)[:len(sig)]
     out *= np.abs(sig).max() / np.abs(out).max()
     return (out + echo_rng.normal(0, nsd, len(out))).astype(np.float32)
 
@@ -101,6 +103,10 @@ CHANNELS = {
     "ROOM": lambda text, wpm: ringing_cw(text, wpm=wpm),
     "ECHO": lambda text, wpm: echo(cw(text, wpm=wpm, nsd=0.0)),
 }
+
+
+# Minimum share recovered, set under the measured scores: (codes, phrases).
+FLOOR = {"CLEAN": (0.97, 1.0), "ROOM": (0.97, 1.0), "ECHO": (0.65, 0.5)}
 
 
 def decode_words(sig):
@@ -134,7 +140,7 @@ def run(book, label, make):
     for wpm in SPEEDS:
         for e in entries:
             got = decode_words(make(e["code"], wpm))
-            hit = book.match(got) if got else None
+            hit = book.match(got) if got == [e["code"]] else None
             if hit and hit[0]["code"] == e["code"]:
                 ok += 1
             else:
@@ -156,13 +162,18 @@ def run(book, label, make):
           f"full phrases decoded verbatim")
     for want, got in full_fail:
         print(f"   want {want!r}\n   got  {got!r}")
+    min_codes, min_phrases = FLOOR[label]
+    return (ok >= min_codes * total
+            and full_ok >= min_phrases * len(book.categories))
 
 
 def main():
     book = PhraseBook(os.path.join(ROOT, "phrasebook.json"))
     print(f"{book.count} codes, speeds {SPEEDS} WPM, squelch {SQUELCH_DB} dB")
-    for label, make in CHANNELS.items():
-        run(book, label, make)
+    failed = [label for label, make in CHANNELS.items()
+              if not run(book, label, make)]
+    if failed:
+        raise SystemExit("FAILED: " + ", ".join(failed))
 
 
 if __name__ == "__main__":
