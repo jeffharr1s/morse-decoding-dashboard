@@ -15,9 +15,26 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
-const opt = (n, d) => { const i = args.indexOf("--" + n); return i < 0 ? d : args[i + 1]; };
-const sets = args.flatMap((a, i) => a === "--set" ? [args[i + 1].split("=")] : []);
-const EVERY = +opt("every", 1), FREQ = +opt("freq", 700), SEED = +opt("seed", 7);
+const die = (msg) => { console.error("error: " + msg); process.exit(2); };
+// A missing value stops the run: a silent default or NaN looks like a decoder result.
+const valueAt = (i) => {
+  const v = args[i + 1];
+  if (v === undefined || v.startsWith("--")) die(`${args[i]} needs a value`);
+  return v;
+};
+const opt = (n, d) => { const i = args.indexOf("--" + n); return i < 0 ? d : valueAt(i); };
+const num = (n, d) => {
+  const v = Number(opt(n, d));
+  if (!Number.isFinite(v) || v <= 0) die(`--${n} needs a positive number`);
+  return v;
+};
+const sets = args.flatMap((a, i) => {
+  if (a !== "--set") return [];
+  const kv = valueAt(i).split("=");
+  if (kv.length !== 2 || !kv[0] || !kv[1]) die("--set needs NAME=value");
+  return [kv];
+});
+const EVERY = num("every", 1), FREQ = num("freq", 700), SEED = num("seed", 7);
 const HTML = opt("html", path.join(ROOT, "docs/index.html"));
 const SR = 48000, SPEEDS = [15, 20, 25];
 
