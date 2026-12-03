@@ -1,13 +1,16 @@
 """Round-trip test: synthesize each phrase code as CW audio, decode it with the
 real ToneDetector/MorseDecoder, and check that PhraseBook recovers the code.
 
-Runs every check twice:
+Runs every check three times:
   CLEAN  a synthetic sine tone with additive white noise.
   ROOM   the same tone as heard from a speaker by a mic: each element keeps
          ringing and fades after it is keyed off (fade rate measured from a
          real recording).  This is the pass that catches a gate holding open
          on the ring-out and erasing the gaps between elements.
-Neither is a real radio; walkie-talkie audio still needs a manual test.
+  ECHO   random reverb carrying as much energy as the direct sound.  Harsh on
+         purpose, and NOT expected to pass fully: some draws leave no gap to
+         find.  It shows how far the ROOM score is from a bad room.
+None is a real radio; walkie-talkie audio still needs a manual test.
 
 Usage:
     python tools/roundtrip_test.py
@@ -27,6 +30,7 @@ from morse_dashboard import (PhraseBook, ToneDetector, MorseDecoder,  # noqa: E4
 SPEEDS = (15, 25)
 SQUELCH_DB = 14.0
 rng = np.random.default_rng(4)
+echo_rng = np.random.default_rng(7)
 # Speaker -> room -> mic ring-out, measured from a real recording on a desk:
 # after each tone stops it fades -5, -12, -15, -17, -24 dB over the next five
 # 11.6 ms blocks.  A constant 0.41 dB/ms fade gives -5, -9, -14, -19, -24.
@@ -82,10 +86,27 @@ def ringing_cw(text, wpm=20, freq=700.0, amp=0.3, fade_db_per_ms=RING_DB_PER_MS,
     return (sig + rng.normal(0, nsd, len(sig))).astype(np.float32)
 
 
+def echo(sig, energy=1.0, rt60=0.2, nsd=0.002):
+    n = int(rt60 * SAMPLE_RATE)
+    h = echo_rng.normal(0, 1, n) * np.exp(-6.9 * np.arange(n) / n)
+    h *= np.sqrt(energy / np.sum(h ** 2))
+    h[0] += 1.0
+    size = 1 << (len(sig) + n - 1).bit_length()
+    out = np.fft.irfft(np.fft.rfft(sig, size) * np.fft.rfft(h, size),
+                       size)[:len(sig)]
+    out *= np.abs(sig).max() / np.abs(out).max()
+    return (out + echo_rng.normal(0, nsd, len(out))).astype(np.float32)
+
+
 CHANNELS = {
     "CLEAN": lambda text, wpm: cw(text, wpm=wpm),
     "ROOM": lambda text, wpm: ringing_cw(text, wpm=wpm),
+    "ECHO": lambda text, wpm: echo(cw(text, wpm=wpm, nsd=0.0)),
 }
+
+
+# Minimum share recovered, set under the measured scores: (codes, phrases).
+FLOOR = {"CLEAN": (0.97, 1.0), "ROOM": (0.97, 1.0), "ECHO": (0.65, 0.5)}
 
 
 def decode_words(sig):
@@ -119,7 +140,7 @@ def run(book, label, make):
     for wpm in SPEEDS:
         for e in entries:
             got = decode_words(make(e["code"], wpm))
-            hit = book.match(got) if got else None
+            hit = book.match(got) if got == [e["code"]] else None
             if hit and hit[0]["code"] == e["code"]:
                 ok += 1
             else:
@@ -141,13 +162,18 @@ def run(book, label, make):
           f"full phrases decoded verbatim")
     for want, got in full_fail:
         print(f"   want {want!r}\n   got  {got!r}")
+    min_codes, min_phrases = FLOOR[label]
+    return (ok >= min_codes * total
+            and full_ok >= min_phrases * len(book.categories))
 
 
 def main():
     book = PhraseBook(os.path.join(ROOT, "phrasebook.json"))
     print(f"{book.count} codes, speeds {SPEEDS} WPM, squelch {SQUELCH_DB} dB")
-    for label, make in CHANNELS.items():
-        run(book, label, make)
+    failed = [label for label, make in CHANNELS.items()
+              if not run(book, label, make)]
+    if failed:
+        raise SystemExit("FAILED: " + ", ".join(failed))
 
 
 if __name__ == "__main__":
