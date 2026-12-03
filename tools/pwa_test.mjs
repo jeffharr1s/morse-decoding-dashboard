@@ -34,7 +34,12 @@ const sets = args.flatMap((a, i) => {
   if (kv.length !== 2 || !kv[0] || !kv[1]) die("--set needs NAME=value");
   return [kv];
 });
-const EVERY = num("every", 1), FREQ = num("freq", 700), SEED = num("seed", 7);
+const int = (n, d) => {
+  const v = num(n, d);
+  if (!Number.isInteger(v)) die(`--${n} needs a whole number`);
+  return v;
+};
+const EVERY = int("every", 1), FREQ = num("freq", 700), SEED = int("seed", 7);
 const HTML = opt("html", path.join(ROOT, "docs/index.html"));
 const SR = 48000, SPEEDS = [15, 20, 25];
 
