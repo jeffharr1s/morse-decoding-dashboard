@@ -169,11 +169,13 @@ def run(book, label, make):
 
 def hummed_voice(seconds=60, gain=1.0):
     """A voice whose energy is mostly in its fundamental (humming, a rounded
-    vowel): gliding 330-500 Hz pitch, weak harmonics, syllables.  Anything
-    decoded from it is a false positive."""
+    vowel): gliding 330-650 Hz pitch, weak harmonics, syllables.  Anything
+    decoded from it is a false positive.  The pitch straddles FREQ_MIN on
+    purpose: a real noisy room false-triggered at 258-635 Hz, so the part
+    above the floor has to be stopped by the switch-on purity rule."""
     t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
     syl = np.floor(t / 0.3)
-    f0 = 330 + 170 * np.abs(np.sin(syl * 2.3)) + 4 * np.sin(29 * t)
+    f0 = 330 + 320 * np.abs(np.sin(syl * 2.3)) + 4 * np.sin(29 * t)
     ph = 2 * np.pi * np.cumsum(f0) / SAMPLE_RATE
     v = np.sin(ph) + 0.3 * np.sin(2 * ph + 0.5) + 0.12 * np.sin(3 * ph)
     on = ((t % 0.3) < 0.2) & (syl % 5 != 0)

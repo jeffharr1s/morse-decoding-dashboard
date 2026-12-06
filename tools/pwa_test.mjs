@@ -195,10 +195,12 @@ const voice = Float64Array.from({ length: 60 * SR }, (_, i) => {
   return 0.1 * v * (t % 0.22 < 0.15 && syl % 7 ? 1 : 0);
 });
 // A hummed or rounded vowel puts most energy in the fundamental: a voice like
-// this read 0.77-0.87 purity in a real room and fooled the gate.
+// this read 0.77-0.87 purity in a real room and fooled the gate.  Its pitch
+// (330-650 Hz) straddles FREQ_MIN: the part above it must be stopped by the
+// switch-on purity rule, not the frequency floor.
 let ph2 = 0;
 const hum2 = Float64Array.from({ length: 60 * SR }, (_, i) => {
-  const t = i / SR, syl = Math.floor(t / 0.3), f0 = 330 + 170 * Math.abs(Math.sin(syl * 2.3)) + 4 * Math.sin(29 * t);
+  const t = i / SR, syl = Math.floor(t / 0.3), f0 = 330 + 320 * Math.abs(Math.sin(syl * 2.3)) + 4 * Math.sin(29 * t);
   ph2 += 2 * Math.PI * f0 / SR;
   const v = Math.sin(ph2) + 0.3 * Math.sin(2 * ph2 + 0.5) + 0.12 * Math.sin(3 * ph2);
   return 0.05 * v * (t % 0.3 < 0.2 && syl % 5 ? 1 : 0);
