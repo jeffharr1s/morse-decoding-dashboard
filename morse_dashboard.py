@@ -59,7 +59,11 @@ SAMPLE_RATE = 44100
 BLOCK_SIZE = 512                  # ~11.6 ms per block, good to ~30 WPM
 FFT_SIZE = 4096                   # zero-padded FFT for the block above - see
                                    # FREQ_LOCK_HZ for why the padding matters
-FREQ_MIN, FREQ_MAX = 250, 1600    # expected CW tone range (Hz)
+# Expected CW tone range (Hz).  The floor is 500, not lower, because a
+# voice's fundamental (roughly 100-500 Hz) can hold one pure pitch long enough
+# to pass every other check; in a recorded noisy room nearly all the
+# remaining false characters were below 500 Hz.  Transmit is clamped to match.
+FREQ_MIN, FREQ_MAX = 500, 1600
 HISTORY_SECONDS = 120             # performance graph window
 BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
 
@@ -834,7 +838,7 @@ class MorseDashboard(tk.Tk):
                    command=self._match_rx_speed).pack(side="left", padx=4)
         tk.Label(row2, text="Hz", fg="#8b98a5", bg="#101418")\
             .pack(side="left", padx=(10, 2))
-        self.tx_freq = tk.Spinbox(row2, from_=400, to=1000,
+        self.tx_freq = tk.Spinbox(row2, from_=FREQ_MIN, to=1000,
                                   increment=50, width=5,
                                   bg="#0a0d10", fg="#c9d4de")
         self.tx_freq.delete(0, "end"); self.tx_freq.insert(0, "700")
@@ -1419,6 +1423,9 @@ class MorseDashboard(tk.Tk):
             freq = float(self.tx_freq.get())
         except ValueError:
             wpm, freq = 15.0, 700.0
+        # Never send below what the receiver listens to (typed values can
+        # get past the Spinbox limits).
+        freq = min(max(freq, FREQ_MIN), FREQ_MAX)
         wave, marks = self._build_tx_wave(text, wpm, freq)
         if wave is None:
             return

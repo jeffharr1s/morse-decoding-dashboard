@@ -123,7 +123,7 @@
     <textarea id="txText" placeholder="Type a message..."></textarea>
     <div class="row">
       <label>WPM <input type="number" id="txWpm" min="5" max="45" value="20"></label>
-      <label>Hz <input type="number" id="txHz" min="250" max="1600" value="700"></label>
+      <label>Hz <input type="number" id="txHz" min="500" max="1600" value="700"></label>
       <button id="btnTx" class="primary">Transmit</button>
       <button id="btnTxStop" disabled>Stop</button>
       <div class="grow"></div>
@@ -177,7 +177,10 @@ for (const [code, ch] of Object.entries(MORSE_TABLE)) {
    and formants, so even a steady pitch only carries a minority share of
    the in-band energy, where a real tone carries nearly all of it.
 --------------------------------------------------------------------- */
-const FREQ_MIN = 250, FREQ_MAX = 1600;
+// Floor 500, not lower: a voice's fundamental (roughly 100-500 Hz) can hold
+// one pure pitch long enough to pass every other check.  Transmit is clamped
+// to the same range so two copies of the app can always hear each other.
+const FREQ_MIN = 500, FREQ_MAX = 1600;
 const SQUELCH_HOLD_DB = 6.0;
 const FREQ_LOCK_HZ = 20.0;
 const FREQ_HOLD_HZ = 110.0;
@@ -752,7 +755,7 @@ function transmit(text) {
   text = (text === undefined ? els.txText.value : text).trim();
   if (!text) return;
   const wpm = parseFloat(els.txWpm.value) || 20.0;
-  const freq = parseFloat(els.txHz.value) || 700.0;
+  const freq = Math.min(Math.max(parseFloat(els.txHz.value) || 700.0, FREQ_MIN), FREQ_MAX);
   const plan = buildTxPlan(text, wpm, freq);
   if (!plan.marks.length) return;
 

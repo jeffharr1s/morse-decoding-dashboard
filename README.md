@@ -71,7 +71,7 @@ The single most important control is **Squelch**, in the top bar.
 | --- | --- |
 | Random letters appear in silence | Raise squelch a few dB |
 | Audible Morse is not decoding | Lower squelch, but not below 12 dB |
-| Nothing registers at all | Check the dim frequency reading — if it shows nothing, the tone may be outside the 250–1600 Hz band |
+| Nothing registers at all | Check the dim frequency reading — if it shows nothing, the tone may be outside the 500–1600 Hz band (tones below 500 Hz are ignored on purpose: that is where voices sit) |
 
 The frequency meter shows the strongest in-band tone at all times. It reads
 **bright** when the gate is open and **dim** when a tone is present but not
