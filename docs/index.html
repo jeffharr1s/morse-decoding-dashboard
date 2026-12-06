@@ -181,14 +181,23 @@ const FREQ_MIN = 250, FREQ_MAX = 1600;
 const SQUELCH_HOLD_DB = 6.0;
 const FREQ_LOCK_HZ = 20.0;
 const FREQ_HOLD_HZ = 110.0;
-const MIN_ON_BLOCKS = 2;
-const MIN_OFF_BLOCKS = 2;
-const ABS_RMS_FLOOR = 0.01;
+const MIN_ON_BLOCKS = 3;
+const MIN_OFF_BLOCKS = 3;
+const ABS_RMS_FLOOR = 0.004;   // 0.01 blocked quiet but clean tones
 const RMS_OVER_NOISE = 1.15;
 const TONE_PURITY_MIN = 0.65;
 const PHRASE_SNR_MARGIN_DB = 6.0;
 const BURST_IDLE_RESET = 6.0;
-const POLL_MS = 20;
+// 20 ms was too coarse: clean 20 WPM (60 ms dits) mostly failed to decode.
+const POLL_MS = 10;
+// 1024 reacts faster but decodes characters out of plain noise.
+const ANALYSER_FFT = 2048;
+// Release relative to the mark's own peak level, not an absolute SNR; see
+// RELEASE_DB in morse_dashboard.py.  Checked by tools/pwa_test.mjs.
+const RELEASE_DB = 6.0;
+const REF_DECAY_DB_PER_MS = 0.086;
+const FAST_OFF_DB = 10.0;
+const FAST_OFF_STEP = 2;
 
 class ToneGate {
   constructor(sampleRate, fftSize, squelchDb) {
@@ -206,6 +215,8 @@ class ToneGate {
     this.lastFreq = 0;
     this.lastSnrDb = 0;
     this.lastPeakFreq = 0;
+    this.refDb = -300;
+    this.lastT = null;
   }
 
   measure(dbData, timeData) {
@@ -228,17 +239,28 @@ class ToneGate {
     const noiseDb = rest.length ? rest[Math.floor(rest.length / 2)] : -100;
     const snrDb = peakDb - noiseDb;
     const purity = totalEnergy > 0 ? peakEnergy / totalEnergy : 0;
-    const peakFreq = peakI * this.binHz;
+    // Interpolate between bins: the lock tolerance is finer than one bin.
+    let shift = 0;
+    if (peakI > 0 && peakI + 1 < dbData.length) {
+      const a = dbData[peakI - 1], c = dbData[peakI + 1], den = a - 2 * peakDb + c;
+      if (isFinite(den) && den < 0) shift = Math.max(-0.5, Math.min(0.5, 0.5 * (a - c) / den));
+    }
+    const peakFreq = (peakI + shift) * this.binHz;
 
     let sumSq = 0;
     for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
     const rms = Math.sqrt(sumSq / timeData.length);
 
-    return { peakFreq, snrDb, rms, purity };
+    return { peakFreq, snrDb, rms, purity, levelDb: peakDb };
   }
 
-  process(dbData, timeData) {
-    const { peakFreq, snrDb, rms, purity } = this.measure(dbData, timeData);
+  process(dbData, timeData, now) {
+    const { peakFreq, snrDb, rms, purity, levelDb } = this.measure(dbData, timeData);
+    // Elapsed audio time, not poll count: browsers delay timers under load.
+    const dtMs = this.lastT === null ? POLL_MS : (now - this.lastT) * 1000;
+    this.lastT = now;
+    if (!this.toneOn) this.refDb = Math.max(this.refDb - REF_DECAY_DB_PER_MS * dtMs, -300);
+    const near = levelDb >= this.refDb - RELEASE_DB;
     this.lastSnrDb = snrDb;
     this.lastPeakFreq = peakFreq;
 
@@ -248,15 +270,16 @@ class ToneGate {
     const needDb = this.toneOn ? this.squelchDb - SQUELCH_HOLD_DB : this.squelchDb;
     const tol = this.toneOn ? FREQ_HOLD_HZ : FREQ_LOCK_HZ;
     const locked = Math.abs(peakFreq - this.lockFreq) <= tol;
-    const good = loud && snrDb >= needDb && purity >= TONE_PURITY_MIN;
+    const good = loud && near && snrDb >= needDb && purity >= TONE_PURITY_MIN;
 
     if (this.toneOn) {
       if (good && locked) {
         this.bad = 0;
+        this.refDb = Math.max(this.refDb, levelDb);
         this.lockFreq = 0.9 * this.lockFreq + 0.1 * peakFreq;
         this.lastFreq = this.lockFreq;
       } else {
-        this.bad++;
+        this.bad += levelDb < this.refDb - FAST_OFF_DB ? FAST_OFF_STEP : 1;
         if (this.bad >= MIN_OFF_BLOCKS) { this.toneOn = false; this.stable = 0; }
       }
     } else {
@@ -269,7 +292,12 @@ class ToneGate {
       } else {
         this.stable = 0;
       }
-      if (this.stable >= MIN_ON_BLOCKS) { this.toneOn = true; this.bad = 0; this.lastFreq = this.lockFreq; }
+      if (this.stable >= MIN_ON_BLOCKS) {
+        this.toneOn = true;
+        this.bad = 0;
+        this.refDb = Math.max(this.refDb, levelDb);
+        this.lastFreq = this.lockFreq;
+      }
     }
     return { toneOn: this.toneOn, freq: this.toneOn ? this.lastFreq : 0, snrDb };
   }
@@ -622,7 +650,7 @@ async function startListening() {
   audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   const source = audioCtx.createMediaStreamSource(mediaStream);
   analyser = audioCtx.createAnalyser();
-  analyser.fftSize = 2048;
+  analyser.fftSize = ANALYSER_FFT;
   analyser.smoothingTimeConstant = 0;
   source.connect(analyser);
   dbData = new Float32Array(analyser.frequencyBinCount);
@@ -646,7 +674,7 @@ function pollTick() {
   analyser.getFloatFrequencyData(dbData);
   analyser.getFloatTimeDomainData(timeData);
   const now = audioCtx.currentTime;
-  const { toneOn, freq, snrDb } = gate.process(dbData, timeData);
+  const { toneOn, freq, snrDb } = gate.process(dbData, timeData, now);
 
   if (toneOn) { lastSignalT = now; wordSnrSamples.push(snrDb); burstActive = true; }
   else if (burstActive && now - lastSignalT > BURST_IDLE_RESET) {
