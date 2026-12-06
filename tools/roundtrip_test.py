@@ -182,6 +182,19 @@ def hummed_voice(seconds=60, gain=1.0):
     return (0.05 * gain * v * on + rng.normal(0, 0.003, len(t))).astype(np.float32)
 
 
+def below_band_share(freq, seconds=2.0):
+    """Share of blocks where the meter's "below the band" flag is set for a
+    steady tone at `freq`."""
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    sig = (0.05 * np.sin(2 * np.pi * freq * t)
+           + rng.normal(0, 0.002, len(t))).astype(np.float32)
+    det, hits, n = ToneDetector(SQUELCH_DB), 0, len(sig) // BLOCK_SIZE
+    for i in range(n):
+        det.process(sig[i * BLOCK_SIZE:(i + 1) * BLOCK_SIZE])
+        hits += det.below_band
+    return hits / n
+
+
 def main():
     book = PhraseBook(os.path.join(ROOT, "phrasebook.json"))
     print(f"{book.count} codes, speeds {SPEEDS} WPM, squelch {SQUELCH_DB} dB")
@@ -191,6 +204,10 @@ def main():
     print(f"VOICE: {len(false)} false characters in 120 s of hummed voice")
     if false:
         failed.append("VOICE")
+    low, high = below_band_share(450), below_band_share(700)
+    print(f"BELOW: 450 Hz flagged in {low:.0%} of blocks, 700 Hz in {high:.0%}")
+    if low < 0.9 or high > 0:
+        failed.append("BELOW")
     if failed:
         raise SystemExit("FAILED: " + ", ".join(failed))
 

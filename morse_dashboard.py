@@ -64,6 +64,15 @@ FFT_SIZE = 4096                   # zero-padded FFT for the block above - see
 # to pass every other check; in a recorded noisy room nearly all the
 # remaining false characters were below 500 Hz.  Transmit is clamped to match.
 FREQ_MIN, FREQ_MAX = 500, 1600
+# The frequency meter reads "< 500 Hz" when the loudest point from
+# BELOW_BAND_MIN_HZ up to FREQ_MAX is a clear tone below the band: a true peak
+# (not the range's edge, where mains hum's skirt lands) standing
+# BELOW_BAND_LINE_DB above the median of that whole range.  Otherwise a sender
+# keyed at 450 Hz shows only a dim in-band reading, which looks like "lower the
+# squelch".  The reading is held BELOW_BAND_HOLD_S so dits show steadily.
+BELOW_BAND_MIN_HZ = 200
+BELOW_BAND_LINE_DB = 25.0
+BELOW_BAND_HOLD_S = 0.5
 HISTORY_SECONDS = 120             # performance graph window
 BLOCK_SECONDS = BLOCK_SIZE / SAMPLE_RATE
 
@@ -197,6 +206,10 @@ class ToneDetector:
         self.freqs = np.fft.rfftfreq(FFT_SIZE, 1.0 / SAMPLE_RATE)
         band = (self.freqs >= FREQ_MIN) & (self.freqs <= FREQ_MAX)
         self.band_idx = np.where(band)[0]
+        self.wide_idx = np.where((self.freqs >= BELOW_BAND_MIN_HZ)
+                                 & (self.freqs <= FREQ_MAX))[0]
+        self.n_low = int(np.sum(self.freqs[self.wide_idx] < FREQ_MIN))
+        self.below_band = False       # loudest tone is under FREQ_MIN
         self.noise_rms = ABS_RMS_FLOOR
         self.tone_on = False
         self.lock_freq = 0.0
@@ -245,6 +258,14 @@ class ToneDetector:
         purity = peak_energy / total_energy
 
         level_db = 20.0 * float(np.log10(max(peak_mag, 1e-9)))
+
+        # Meter diagnostic only; never part of the gate decision.
+        wide = spec[self.wide_idx]
+        top = int(np.argmax(wide))
+        self.below_band = (
+            0 < top < self.n_low
+            and wide[top] > float(np.median(wide))
+            * 10 ** (BELOW_BAND_LINE_DB / 20))
         return peak_freq, snr_db, rms, purity, level_db
 
     def process(self, block):
@@ -258,6 +279,10 @@ class ToneDetector:
             self.noise_rms = 0.99 * self.noise_rms + 0.01 * rms
 
         loud = rms > max(ABS_RMS_FLOOR, self.noise_rms * RMS_OVER_NOISE)
+        # Only report a below-band tone above the gate's absolute floor: a
+        # quiet room's steady low hum line is real but not a sender.  (Not
+        # `loud`: the noise tracker learns a tone that never opens the gate.)
+        self.below_band = self.below_band and rms > ABS_RMS_FLOOR
         need_db = (self.squelch_db - SQUELCH_HOLD_DB if self.tone_on
                    else self.squelch_db)
         # Acquiring a tone is strict; holding one already acquired is loose,
@@ -652,6 +677,7 @@ class MorseDashboard(tk.Tk):
         self.burst_marks = 0          # gated marks so far this burst
         self.popped = False           # already forced to front this burst
         self.peak_freq = 0.0          # strongest in-band tone, gate or no gate
+        self.below_band_t = -1e9      # last time the loudest tone was < FREQ_MIN
         self.book = PhraseBook()
         self.rx_words = deque(maxlen=16)   # recent decoded words, for lookup
         self.book_win = None
@@ -1122,6 +1148,9 @@ class MorseDashboard(tk.Tk):
         if old is not None and old.is_alive():
             old.join(timeout=1.0)
         self.detector = ToneDetector(self.squelch_db)
+        # Finish a word decoded before Stop, or it would run into the next one
+        # ("CQ" + "SOS" -> "CQSOS"); then drop any half-built character.
+        self._on_word_gap()
         self.decoder.reset_partial()
         while not self.audio_q.empty():
             try:
@@ -1235,6 +1264,8 @@ class MorseDashboard(tk.Tk):
                     self.recent_morse = ""
             self.decoder.update(tone, now)
             self._push_meters(freq, snr, tone, self.detector.last_peak_freq)
+            if self.detector.below_band:
+                self.below_band_t = now
 
     # ----------------------------------------------------- decoder events ---
     def _on_symbol(self, sym):
@@ -1690,6 +1721,8 @@ class MorseDashboard(tk.Tk):
         # not passing squelch" from "nothing there at all".
         if tone and freq:
             self.freq_lbl.config(text=f"{freq:.0f} Hz", fg="#e8eef4")
+        elif time.monotonic() - self.below_band_t < BELOW_BAND_HOLD_S:
+            self.freq_lbl.config(text=f"< {FREQ_MIN} Hz", fg="#5c6a76")
         elif peak:
             self.freq_lbl.config(text=f"{peak:.0f} Hz", fg="#5c6a76")
         else:

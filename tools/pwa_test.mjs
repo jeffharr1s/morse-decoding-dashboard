@@ -222,4 +222,14 @@ for (let t = 0.01; t < 2; t = t > 0.6 && t < 1.05 ? 1.1 : t + 0.01)
 const lag = onAt === null ? Infinity : Math.round((onAt - 1.1) * 1000);
 console.log("STALL ", `quieter mark detected after ${lag} ms`);
 if (lag > 80) failed.push("STALL");
+// The meter must say "below the band" for a 450 Hz tone and never for 700 Hz.
+const below = (f) => {
+  const sig = Float64Array.from({ length: 2 * SR }, (_, i) => 0.05 * Math.sin(2 * Math.PI * f * i / SR) + 0.002 * r.n());
+  const fr = analyserOf(sig), g = new app.ToneGate(SR, app.FFT, 16.0); let hit = 0, n = 0;
+  for (let t = 0.05; t < 2; t += 0.01, n++) { g.process(...fr(Math.floor(t * SR)), t); hit += g.belowBand; }
+  return hit / n;
+};
+const [lo450, hi700] = [below(450), below(700)];
+console.log("BELOW ", `450 Hz flagged in ${Math.round(100 * lo450)}% of polls, 700 Hz in ${Math.round(100 * hi700)}%`);
+if (lo450 < 0.9 || hi700 > 0) failed.push("BELOW");
 if (failed.length) { console.error("FAILED: " + failed.join(", ")); process.exit(1); }
