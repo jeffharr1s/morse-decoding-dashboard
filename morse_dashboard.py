@@ -1113,6 +1113,21 @@ class MorseDashboard(tk.Tk):
             return
         if self.running:
             return
+        # Start every session from a closed gate and an empty character: a
+        # detector left "on" by a mid-tone Stop would otherwise judge new
+        # audio by the looser holding check instead of the switch-on one.
+        # Let a just-stopped worker finish first (it exits within its 0.25 s
+        # queue timeout) so two never decode the same audio.
+        old = getattr(self, "worker", None)
+        if old is not None and old.is_alive():
+            old.join(timeout=1.0)
+        self.detector = ToneDetector(self.squelch_db)
+        self.decoder.reset_partial()
+        while not self.audio_q.empty():
+            try:
+                self.audio_q.get_nowait()
+            except queue.Empty:
+                break
         self.running = True
         try:
             self.stream = sd.InputStream(
