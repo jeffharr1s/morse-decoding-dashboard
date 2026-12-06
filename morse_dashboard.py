@@ -120,6 +120,11 @@ FAST_OFF_STEP = 2
 # which SNR and frequency-lock alone do not address (a sustained vowel can
 # hold one dominant pitch just as steadily as a real tone does).
 TONE_PURITY_MIN = 0.65
+# Switching on also needs the current block to be this pure.  A hummed or
+# rounded vowel puts most of its energy in the fundamental and read 0.89-0.91
+# here, enough to decode as a stream of H; a real tone reads 0.99+ once it
+# fills the block.  A tone still ramping up just switches on a block later.
+ACQUIRE_PURITY_MIN = 0.95
 ABS_RMS_FLOOR = 0.0015      # absolute silence floor, ignores digital quiet
 # Deliberately low.  Broadband RMS is a poor signal test - a real tone can sit
 # at the same total power as room hiss - so this only rejects near-silence and
@@ -281,7 +286,7 @@ class ToneDetector:
                 self.lock_freq = peak_freq
             else:
                 self.stable = 0
-            if self.stable >= MIN_ON_BLOCKS:
+            if self.stable >= MIN_ON_BLOCKS and purity >= ACQUIRE_PURITY_MIN:
                 self.tone_on = True
                 self.bad = 0
                 self.ref_db = max(self.ref_db, level_db)

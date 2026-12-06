@@ -194,8 +194,18 @@ const voice = Float64Array.from({ length: 60 * SR }, (_, i) => {
     v += Math.sin(k * ph) * (Math.exp(-(((f - 500 - 250 * Math.sin(syl)) / 130) ** 2)) + 0.6 * Math.exp(-(((f - 1300) / 200) ** 2)) + 0.05); }
   return 0.1 * v * (t % 0.22 < 0.15 && syl % 7 ? 1 : 0);
 });
-const vw = [1, 0.1].map(g => decode(noisy(voice.map(v => v * g), 0.003, r), SR, SEED).join(" ")).join(" ").trim();
-console.log("VOICE ", `${vw.replace(/ /g, "").length} false characters in 120 s`, vw.slice(0, 60));
+// A hummed or rounded vowel puts most energy in the fundamental: a voice like
+// this read 0.77-0.87 purity in a real room and fooled the gate.
+let ph2 = 0;
+const hum2 = Float64Array.from({ length: 60 * SR }, (_, i) => {
+  const t = i / SR, syl = Math.floor(t / 0.3), f0 = 330 + 170 * Math.abs(Math.sin(syl * 2.3)) + 4 * Math.sin(29 * t);
+  ph2 += 2 * Math.PI * f0 / SR;
+  const v = Math.sin(ph2) + 0.3 * Math.sin(2 * ph2 + 0.5) + 0.12 * Math.sin(3 * ph2);
+  return 0.05 * v * (t % 0.3 < 0.2 && syl % 5 ? 1 : 0);
+});
+const vw = [[voice, 1], [voice, 0.1], [hum2, 1], [hum2, 0.2]].map(([v, g]) =>
+  decode(noisy(v.map(x => x * g), 0.003, r), SR, SEED).join(" ")).join(" ").trim();
+console.log("VOICE ", `${vw.replace(/ /g, "").length} false characters in 240 s`, vw.slice(0, 60));
 if (fp) failed.push("NOISE");
 if (vw) failed.push("VOICE");
 // A quieter mark after a delayed poll must be picked up at once.

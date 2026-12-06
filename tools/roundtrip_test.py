@@ -167,11 +167,28 @@ def run(book, label, make):
             and full_ok >= min_phrases * len(book.categories))
 
 
+def hummed_voice(seconds=60, gain=1.0):
+    """A voice whose energy is mostly in its fundamental (humming, a rounded
+    vowel): gliding 330-500 Hz pitch, weak harmonics, syllables.  Anything
+    decoded from it is a false positive."""
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    syl = np.floor(t / 0.3)
+    f0 = 330 + 170 * np.abs(np.sin(syl * 2.3)) + 4 * np.sin(29 * t)
+    ph = 2 * np.pi * np.cumsum(f0) / SAMPLE_RATE
+    v = np.sin(ph) + 0.3 * np.sin(2 * ph + 0.5) + 0.12 * np.sin(3 * ph)
+    on = ((t % 0.3) < 0.2) & (syl % 5 != 0)
+    return (0.05 * gain * v * on + rng.normal(0, 0.003, len(t))).astype(np.float32)
+
+
 def main():
     book = PhraseBook(os.path.join(ROOT, "phrasebook.json"))
     print(f"{book.count} codes, speeds {SPEEDS} WPM, squelch {SQUELCH_DB} dB")
     failed = [label for label, make in CHANNELS.items()
               if not run(book, label, make)]
+    false = "".join(w for g in (1.0, 0.2) for w in decode_words(hummed_voice(gain=g)))
+    print(f"VOICE: {len(false)} false characters in 120 s of hummed voice")
+    if false:
+        failed.append("VOICE")
     if failed:
         raise SystemExit("FAILED: " + ", ".join(failed))
 

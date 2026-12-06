@@ -186,6 +186,11 @@ const MIN_OFF_BLOCKS = 3;
 const ABS_RMS_FLOOR = 0.004;   // 0.01 blocked quiet but clean tones
 const RMS_OVER_NOISE = 1.15;
 const TONE_PURITY_MIN = 0.65;
+// Switching on also needs the latest check to be this pure.  A voice with a
+// strong fundamental reached 0.77-0.87 and decoded as letters in a noisy room;
+// a real tone that fills the window reads 0.96+.  A tone still ramping up just
+// switches on one check later.
+const ACQUIRE_PURITY_MIN = 0.93;
 const PHRASE_SNR_MARGIN_DB = 6.0;
 const BURST_IDLE_RESET = 6.0;
 // 20 ms was too coarse: clean 20 WPM (60 ms dits) mostly failed to decode.
@@ -292,7 +297,7 @@ class ToneGate {
       } else {
         this.stable = 0;
       }
-      if (this.stable >= MIN_ON_BLOCKS) {
+      if (this.stable >= MIN_ON_BLOCKS && purity >= ACQUIRE_PURITY_MIN) {
         this.toneOn = true;
         this.bad = 0;
         this.refDb = Math.max(this.refDb, levelDb);
