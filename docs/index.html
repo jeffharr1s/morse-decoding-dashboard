@@ -123,7 +123,7 @@
     <textarea id="txText" placeholder="Type a message..."></textarea>
     <div class="row">
       <label>WPM <input type="number" id="txWpm" min="5" max="45" value="20"></label>
-      <label>Hz <input type="number" id="txHz" min="250" max="1600" value="700"></label>
+      <label>Hz <input type="number" id="txHz" min="500" max="1600" value="700"></label>
       <button id="btnTx" class="primary">Transmit</button>
       <button id="btnTxStop" disabled>Stop</button>
       <div class="grow"></div>
@@ -177,7 +177,16 @@ for (const [code, ch] of Object.entries(MORSE_TABLE)) {
    and formants, so even a steady pitch only carries a minority share of
    the in-band energy, where a real tone carries nearly all of it.
 --------------------------------------------------------------------- */
-const FREQ_MIN = 250, FREQ_MAX = 1600;
+// Floor 500, not lower: a voice's fundamental (roughly 100-500 Hz) can hold
+// one pure pitch long enough to pass every other check.  Transmit is clamped
+// to the same range so two copies of the app can always hear each other.
+const FREQ_MIN = 500, FREQ_MAX = 1600;
+// The meter reads "< 500 Hz" when the loudest point from 200 Hz to FREQ_MAX is
+// a true peak below the band (not the range's edge, where mains hum's skirt
+// lands) standing BELOW_BAND_LINE_DB over that range's median, held for
+// BELOW_BAND_HOLD_S.  Otherwise a sender keyed at 450 Hz shows only a dim
+// in-band reading, which looks like "lower the squelch".
+const BELOW_BAND_MIN_HZ = 200, BELOW_BAND_LINE_DB = 25.0, BELOW_BAND_HOLD_S = 0.5;
 const SQUELCH_HOLD_DB = 6.0;
 const FREQ_LOCK_HZ = 20.0;
 const FREQ_HOLD_HZ = 110.0;
@@ -186,6 +195,11 @@ const MIN_OFF_BLOCKS = 3;
 const ABS_RMS_FLOOR = 0.004;   // 0.01 blocked quiet but clean tones
 const RMS_OVER_NOISE = 1.15;
 const TONE_PURITY_MIN = 0.65;
+// Switching on also needs the latest check to be this pure.  A voice with a
+// strong fundamental reached 0.77-0.87 and decoded as letters in a noisy room;
+// a real tone that fills the window reads 0.96+.  A tone still ramping up just
+// switches on one check later.
+const ACQUIRE_PURITY_MIN = 0.93;
 const PHRASE_SNR_MARGIN_DB = 6.0;
 const BURST_IDLE_RESET = 6.0;
 // 20 ms was too coarse: clean 20 WPM (60 ms dits) mostly failed to decode.
@@ -206,6 +220,9 @@ class ToneGate {
     this.binHz = sampleRate / fftSize;
     this.lo = Math.max(0, Math.ceil(FREQ_MIN / this.binHz));
     this.hi = Math.min(fftSize / 2 - 1, Math.floor(FREQ_MAX / this.binHz));
+    this.wideLo = Math.ceil(BELOW_BAND_MIN_HZ / this.binHz);
+    this.belowBand = false;          // loudest tone is under FREQ_MIN
+    this.belowBandT = -1e9;          // audio time it last was
     this.squelchDb = squelchDb;
     this.noiseRms = ABS_RMS_FLOOR;
     this.toneOn = false;
@@ -251,6 +268,13 @@ class ToneGate {
     for (let i = 0; i < timeData.length; i++) sumSq += timeData[i] * timeData[i];
     const rms = Math.sqrt(sumSq / timeData.length);
 
+    // Meter diagnostic only; never part of the gate decision.
+    let top = this.wideLo;
+    for (let i = this.wideLo; i <= this.hi; i++) if (dbData[i] > dbData[top]) top = i;
+    const wide = Array.from(dbData.subarray(this.wideLo, this.hi + 1)).sort((a, b) => a - b);
+    this.belowBand = top > this.wideLo && top < this.lo &&
+      dbData[top] - wide[Math.floor(wide.length / 2)] >= BELOW_BAND_LINE_DB;
+
     return { peakFreq, snrDb, rms, purity, levelDb: peakDb };
   }
 
@@ -267,6 +291,11 @@ class ToneGate {
     if (!this.toneOn) this.noiseRms = 0.99 * this.noiseRms + 0.01 * rms;
 
     const loud = rms > Math.max(ABS_RMS_FLOOR, this.noiseRms * RMS_OVER_NOISE);
+    // Only report a below-band tone above the gate's absolute floor: a quiet
+    // room's steady low hum line is real but not a sender.  (Not `loud`: the
+    // noise tracker learns a tone that never opens the gate.)
+    this.belowBand = this.belowBand && rms > ABS_RMS_FLOOR;
+    if (this.belowBand) this.belowBandT = now;
     const needDb = this.toneOn ? this.squelchDb - SQUELCH_HOLD_DB : this.squelchDb;
     const tol = this.toneOn ? FREQ_HOLD_HZ : FREQ_LOCK_HZ;
     const locked = Math.abs(peakFreq - this.lockFreq) <= tol;
@@ -292,7 +321,7 @@ class ToneGate {
       } else {
         this.stable = 0;
       }
-      if (this.stable >= MIN_ON_BLOCKS) {
+      if (this.stable >= MIN_ON_BLOCKS && purity >= ACQUIRE_PURITY_MIN) {
         this.toneOn = true;
         this.bad = 0;
         this.refDb = Math.max(this.refDb, levelDb);
@@ -686,6 +715,7 @@ function pollTick() {
   decoder.update(toneOn, now);
 
   els.mFreq.textContent = toneOn && freq ? Math.round(freq) + " Hz"
+    : now - gate.belowBandT < BELOW_BAND_HOLD_S ? "< " + FREQ_MIN + " Hz"
     : (gate.lastPeakFreq ? Math.round(gate.lastPeakFreq) + " Hz" : "--- Hz");
   els.mWpm.textContent = Math.round(decoder.wpm) + " WPM";
   els.mSnr.textContent = snrDb.toFixed(1) + " dB";
@@ -747,7 +777,7 @@ function transmit(text) {
   text = (text === undefined ? els.txText.value : text).trim();
   if (!text) return;
   const wpm = parseFloat(els.txWpm.value) || 20.0;
-  const freq = parseFloat(els.txHz.value) || 700.0;
+  const freq = Math.min(Math.max(parseFloat(els.txHz.value) || 700.0, FREQ_MIN), FREQ_MAX);
   const plan = buildTxPlan(text, wpm, freq);
   if (!plan.marks.length) return;
 

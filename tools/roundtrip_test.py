@@ -167,11 +167,47 @@ def run(book, label, make):
             and full_ok >= min_phrases * len(book.categories))
 
 
+def hummed_voice(seconds=60, gain=1.0):
+    """A voice whose energy is mostly in its fundamental (humming, a rounded
+    vowel): gliding 330-650 Hz pitch, weak harmonics, syllables.  Anything
+    decoded from it is a false positive.  The pitch straddles FREQ_MIN on
+    purpose: a real noisy room false-triggered at 258-635 Hz, so the part
+    above the floor has to be stopped by the switch-on purity rule."""
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    syl = np.floor(t / 0.3)
+    f0 = 330 + 320 * np.abs(np.sin(syl * 2.3)) + 4 * np.sin(29 * t)
+    ph = 2 * np.pi * np.cumsum(f0) / SAMPLE_RATE
+    v = np.sin(ph) + 0.3 * np.sin(2 * ph + 0.5) + 0.12 * np.sin(3 * ph)
+    on = ((t % 0.3) < 0.2) & (syl % 5 != 0)
+    return (0.05 * gain * v * on + rng.normal(0, 0.003, len(t))).astype(np.float32)
+
+
+def below_band_share(freq, seconds=2.0):
+    """Share of blocks where the meter's "below the band" flag is set for a
+    steady tone at `freq`."""
+    t = np.arange(int(seconds * SAMPLE_RATE)) / SAMPLE_RATE
+    sig = (0.05 * np.sin(2 * np.pi * freq * t)
+           + rng.normal(0, 0.002, len(t))).astype(np.float32)
+    det, hits, n = ToneDetector(SQUELCH_DB), 0, len(sig) // BLOCK_SIZE
+    for i in range(n):
+        det.process(sig[i * BLOCK_SIZE:(i + 1) * BLOCK_SIZE])
+        hits += det.below_band
+    return hits / n
+
+
 def main():
     book = PhraseBook(os.path.join(ROOT, "phrasebook.json"))
     print(f"{book.count} codes, speeds {SPEEDS} WPM, squelch {SQUELCH_DB} dB")
     failed = [label for label, make in CHANNELS.items()
               if not run(book, label, make)]
+    false = "".join(w for g in (1.0, 0.2) for w in decode_words(hummed_voice(gain=g)))
+    print(f"VOICE: {len(false)} false characters in 120 s of hummed voice")
+    if false:
+        failed.append("VOICE")
+    low, high = below_band_share(450), below_band_share(700)
+    print(f"BELOW: 450 Hz flagged in {low:.0%} of blocks, 700 Hz in {high:.0%}")
+    if low < 0.9 or high > 0:
+        failed.append("BELOW")
     if failed:
         raise SystemExit("FAILED: " + ", ".join(failed))
 
